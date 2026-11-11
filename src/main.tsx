@@ -1,9 +1,13 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { StickyApp } from "./features/stickies/StickyApp";
+import { TeleprompterApp } from "./features/teleprompter/TeleprompterApp";
+
+const view=new URLSearchParams(window.location.search).get("view");
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    {view==="sticky"?<StickyApp/>:view==="teleprompter"?<TeleprompterApp/>:<App />}
   </React.StrictMode>,
 );

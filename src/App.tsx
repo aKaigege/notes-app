@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   Folder as FolderIcon,
@@ -13,12 +13,14 @@ import {
   ChevronDown,
   MoreHorizontal,
   Pencil,
+  StickyNote,
 } from "lucide-react";
 import { tauriNoteRepository as repo } from "./repositories/noteRepository";
 import { NoteService } from "./services/noteService";
 import type { Folder, Note, NoteQuery } from "./types/notes";
-import { useUIStore, type Theme } from "./stores/uiStore";
+import { useUIStore } from "./stores/uiStore";
 import { NoteEditor } from "./features/editor/NoteEditor";
+import { AppearancePanel } from "./features/settings/AppearancePanel";
 import {
   FolderDialog,
   type FolderDialogState,
@@ -37,8 +39,46 @@ const fmt = (iso: string) =>
     minute: "2-digit",
   }).format(new Date(iso));
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const stickyDragIcon = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 48;
+  canvas.height = 48;
+  canvas.style.position = "fixed";
+  canvas.style.left = "-1000px";
+  canvas.style.top = "-1000px";
+  canvas.style.pointerEvents = "none";
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.shadowColor = "rgba(0,0,0,.22)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = "#f4d64f";
+    ctx.beginPath();
+    ctx.roundRect(4, 3, 40, 40, 5);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "#fff3a3";
+    ctx.beginPath();
+    ctx.moveTo(31, 3);
+    ctx.lineTo(44, 16);
+    ctx.lineTo(31, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(80,62,12,.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(12, 24);
+    ctx.lineTo(36, 24);
+    ctx.moveTo(12, 31);
+    ctx.lineTo(33, 31);
+    ctx.stroke();
+  }
+  return canvas;
+};
 
 function App() {
+  const stickyPrepare = useRef<Promise<void> | null>(null);
+  const stickyDragImage = useRef<HTMLCanvasElement | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]),
     [notes, setNotes] = useState<Note[]>([]),
     [selected, setSelected] = useState<string | null>(null),
@@ -51,6 +91,7 @@ function App() {
     [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null),
     [folderMenu, setFolderMenu] = useState<string | null>(null),
     [folderBusy, setFolderBusy] = useState(false),
+    [appearanceOpen, setAppearanceOpen] = useState(false),
     [noteMenu, setNoteMenu] = useState<{
       note: Note;
       x: number;
@@ -60,11 +101,18 @@ function App() {
     [deleteBusy, setDeleteBusy] = useState(false);
   const {
     theme,
-    setTheme,
     sidebarWidth,
     listWidth,
     setSidebarWidth,
     setListWidth,
+    motion,
+    prompterFontSize,
+    prompterLineHeight,
+    prompterWindowScale,
+    prompterAlignment,
+    prompterSpeed,
+    prompterHoverPause,
+    prompterAutoClose,
   } = useUIStore();
   const current = notes.find((n) => n.id === selected) || null;
   const query = useMemo(
@@ -112,6 +160,16 @@ function App() {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [theme]);
+  useEffect(() => {
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => document.documentElement.classList.toggle(
+      "reduce-motion",
+      motion === "reduce" || (motion === "system" && reduced.matches),
+    );
+    apply();
+    reduced.addEventListener("change", apply);
+    return () => reduced.removeEventListener("change", apply);
+  }, [motion]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") {
@@ -221,6 +279,15 @@ function App() {
       setDeleteBusy(false);
     }
   };
+  const openFolderAsStickies = async (folderId: string) => {
+    try {
+      const folderNotes = await repo.list({ folderId, trash: false, sort: "updated" });
+      for (const note of folderNotes) await repo.openSticky(note.id);
+      setFolderMenu(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
   const resize = (
     kind: "side" | "list",
     e: React.PointerEvent<HTMLDivElement>,
@@ -281,7 +348,7 @@ function App() {
             All Notes
           </button>
           {folders.map((f) => (
-            <div className="folder-row" key={f.id}>
+            <div className="folder-row" key={f.id} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setFolderMenu(f.id); }}>
               <button
                 className={folder === f.id && !trash ? "nav active" : "nav"}
                 onDoubleClick={() =>
@@ -309,6 +376,13 @@ function App() {
               </button>
               {folderMenu === f.id && (
                 <div className="folder-menu" role="menu">
+                  <button
+                    role="menuitem"
+                    onClick={() => void openFolderAsStickies(f.id)}
+                  >
+                    <StickyNote />
+                    Open as Stickies
+                  </button>
                   <button
                     role="menuitem"
                     onClick={() =>
@@ -343,18 +417,9 @@ function App() {
             Recently Deleted
           </button>
         </nav>
-        <div className="theme">
+        <button className="theme" onClick={() => setAppearanceOpen(true)} aria-label="Open appearance settings">
           <Settings2 />
           <span>Appearance</span>
-          <select
-            value={theme}
-            onChange={(e) => setTheme(e.target.value as Theme)}
-            aria-label="Theme"
-          >
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
           {theme === "dark" ? (
             <Moon />
           ) : theme === "light" ? (
@@ -362,7 +427,7 @@ function App() {
           ) : (
             <Monitor />
           )}
-        </div>
+        </button>
       </aside>
       <div className="resizer" onPointerDown={(e) => resize("side", e)} />
       <section className="note-list" aria-label="Notes">
@@ -434,9 +499,21 @@ function App() {
             notes.map((n) => (
               <button
                 key={n.id}
-                className={
-                  n.id === selected ? "note-card selected" : "note-card"
-                }
+                draggable={!trash}
+                className={n.id === selected ? "note-card selected" : "note-card"}
+                onDragStart={(e) => {
+                  stickyDragImage.current?.remove();
+                  const dragImage = stickyDragIcon();
+                  stickyDragImage.current = dragImage;
+                  document.body.appendChild(dragImage);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("application/x-notes-app-note", n.id);
+                  e.dataTransfer.setDragImage(dragImage, 24, 24);
+                  stickyPrepare.current = repo.prepareSticky(n.id);
+                  void stickyPrepare.current.catch((reason) =>
+                    setError(errorText(reason)),
+                  );
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -444,6 +521,18 @@ function App() {
                   setNoteMenu({ note: n, x: e.clientX, y: e.clientY });
                 }}
                 onClick={() => setSelected(n.id)}
+                onDragEnd={async () => {
+                  try {
+                    const dropPosition = await repo.captureStickyDrop();
+                    await stickyPrepare.current;
+                    if (dropPosition) await repo.dropSticky(n.id, dropPosition);
+                  } catch (reason) {
+                    setError(errorText(reason));
+                  }
+                  stickyPrepare.current = null;
+                  stickyDragImage.current?.remove();
+                  stickyDragImage.current = null;
+                }}
               >
                 <div>
                   <strong>{n.title || "Untitled"}</strong>
@@ -478,6 +567,19 @@ function App() {
             onTrash={() => mutate(() => repo.moveToTrash(current.id))}
             onRestore={() => mutate(() => repo.restore(current.id))}
             onDelete={() => setDeleteNote(current)}
+            onTeleprompter={() =>
+              void repo.openTeleprompter(current.id, {
+                fontSize: prompterFontSize,
+                lineHeight: prompterLineHeight,
+                windowScale: prompterWindowScale,
+                alignment: prompterAlignment,
+                speed: prompterSpeed,
+                hoverPause: prompterHoverPause,
+                autoClose: prompterAutoClose,
+              }).catch((reason) =>
+                setError(errorText(reason)),
+              )
+            }
           />
         ) : (
           <div className="editor-empty">
@@ -516,6 +618,7 @@ function App() {
           onMove={(folderId) =>
             void updateFromList(noteMenu.note, { folderId })
           }
+          onSticky={() => void repo.openSticky(noteMenu.note.id)}
           onTrash={() => void mutate(() => repo.moveToTrash(noteMenu.note.id))}
           onRestore={() => void mutate(() => repo.restore(noteMenu.note.id))}
           onDelete={() => {
@@ -530,6 +633,7 @@ function App() {
         onClose={() => setDeleteNote(null)}
         onConfirm={() => void permanentlyDelete()}
       />
+      {appearanceOpen && <AppearancePanel onClose={() => setAppearanceOpen(false)} />}
     </main>
   );
 }

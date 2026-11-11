@@ -1,4 +1,9 @@
+#[cfg(target_os = "macos")]
+mod macos_drag;
+#[cfg(target_os = "macos")]
+mod macos_teleprompter;
 mod notes;
+mod windows;
 
 use notes::Database;
 use tauri::Manager;
@@ -8,6 +13,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            macos_drag::install_no_snap_back().map_err(|error| std::io::Error::other(error))?;
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             app.manage(Database::open(data_dir.join("notes.sqlite3"))?);
@@ -25,6 +32,11 @@ pub fn run() {
             notes::create_folder,
             notes::rename_folder,
             notes::delete_folder,
+            windows::open_sticky,
+            windows::prepare_sticky,
+            windows::capture_sticky_drop,
+            windows::drop_sticky,
+            windows::open_teleprompter,
         ])
         .run(tauri::generate_context!())
         .expect("error while running notes application");

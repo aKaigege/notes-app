@@ -1,0 +1,47 @@
+use std::ffi::{CString, c_char};
+
+unsafe extern "C" {
+    fn notes_show_native_teleprompter(
+        title: *const c_char,
+        text: *const c_char,
+        screen_name: *const c_char,
+        font_size: f64,
+        line_height: f64,
+        window_scale: f64,
+        alignment: i32,
+        speed: f64,
+        hover_pause: i32,
+        auto_close: i32,
+    ) -> i32;
+}
+
+pub fn show(
+    title: &str,
+    text: &str,
+    screen_name: &str,
+    font_size: f64,
+    line_height: f64,
+    window_scale: f64,
+    alignment: i32,
+    speed: f64,
+    hover_pause: bool,
+    auto_close: bool,
+) -> Result<bool, String> {
+    let title = CString::new(title).map_err(|_| "Note title contains a null byte")?;
+    let text = CString::new(text).map_err(|_| "Note text contains a null byte")?;
+    let screen_name = CString::new(screen_name).map_err(|_| "Screen name contains a null byte")?;
+    unsafe {
+        Ok(notes_show_native_teleprompter(
+            title.as_ptr(),
+            text.as_ptr(),
+            screen_name.as_ptr(),
+            font_size,
+            line_height,
+            window_scale,
+            alignment,
+            speed,
+            i32::from(hover_pause),
+            i32::from(auto_close),
+        ) != 0)
+    }
+}

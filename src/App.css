@@ -126,6 +126,7 @@ svg {
   padding: 3px;
 }
 .theme {
+  width: 100%;
   margin-top: auto;
   display: flex;
   align-items: center;
@@ -133,7 +134,12 @@ svg {
   padding: 8px;
   color: var(--muted);
   font-size: 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
 }
+.theme:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .theme span {
   flex: 1;
 }
@@ -464,7 +470,7 @@ select,
     "Segoe UI", sans-serif;
 }
 .ProseMirror {
-  font-size: 17px;
+  font-size: var(--editor-font-size, 17px);
   line-height: var(--editor-line-height, 1.55);
 }
 .ProseMirror p:first-child {

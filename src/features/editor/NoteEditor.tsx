@@ -13,10 +13,9 @@ import {
   Link as LinkIcon,
   Trash2,
   RotateCcw,
-  Save,
-  LoaderCircle,
   FolderInput,
   Rows3,
+  MonitorPlay,
 } from "lucide-react";
 import type { Folder, Note } from "../../types/notes";
 import { documentJson, NoteService } from "../../services/noteService";
@@ -32,6 +31,7 @@ type Props = {
   onTrash: () => void;
   onRestore: () => void;
   onDelete: () => void;
+  onTeleprompter: () => void;
 };
 export function NoteEditor({
   note,
@@ -43,8 +43,9 @@ export function NoteEditor({
   onTrash,
   onRestore,
   onDelete,
+  onTeleprompter,
 }: Props) {
-  const { lineHeight, setLineHeight } = useUIStore();
+  const { fontSize, lineHeight, setLineHeight } = useUIStore();
   const saved = useCallback(onSaved, [onSaved]),
     failed = useCallback(onError, [onError]);
   const auto = useAutoSave(note, service, saved, failed);
@@ -150,7 +151,7 @@ export function NoteEditor({
               value={lineHeight}
               onChange={(e) => setLineHeight(Number(e.target.value))}
             >
-              <option value="0.6">Ultra Compact</option>
+              <option value="0.65">Ultra Compact</option>
               <option value="1.35">Compact</option>
               <option value="1.55">Default</option>
               <option value="1.75">Relaxed</option>
@@ -159,16 +160,6 @@ export function NoteEditor({
           </label>
         </div>
         <div className="editor-actions">
-          <span className={`save ${auto.state}`}>
-            {auto.state === "saving" ? <LoaderCircle /> : <Save />}
-            {auto.state === "saved"
-              ? "Saved"
-              : auto.state === "dirty"
-                ? "Unsaved changes"
-                : auto.state === "saving"
-                  ? "Saving…"
-                  : "Save failed"}
-          </span>
           {trash ? (
             <>
               <button onClick={onRestore}>
@@ -182,6 +173,18 @@ export function NoteEditor({
             </>
           ) : (
             <>
+              {note.plainText.split(/\r?\n/).length > 1 && (
+                <button
+                  onClick={async () => {
+                    await auto.flush();
+                    onTeleprompter();
+                  }}
+                  title="Open teleprompter"
+                  aria-label="Open teleprompter"
+                >
+                  <MonitorPlay />
+                </button>
+              )}
               <label className="folder-select">
                 <FolderInput />
                 <select
@@ -214,7 +217,12 @@ export function NoteEditor({
       </header>
       <div
         className="editor-scroll"
-        style={{ "--editor-line-height": lineHeight } as React.CSSProperties}
+        style={
+          {
+            "--editor-line-height": lineHeight,
+            "--editor-font-size": `${fontSize}px`,
+          } as React.CSSProperties
+        }
       >
         <div className="editor-meta">
           Edited {new Date(note.updatedAt).toLocaleString()}

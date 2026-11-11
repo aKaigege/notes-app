@@ -1,4 +1,4 @@
-import { FolderInput, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
+import { FolderInput, Pin, PinOff, RotateCcw, Trash2, StickyNote } from "lucide-react";
 import type { Folder, Note } from "../types/notes";
 
 type Props = {
@@ -9,6 +9,7 @@ type Props = {
   y: number;
   onPin: () => void;
   onMove: (folderId: string | null) => void;
+  onSticky: () => void;
   onTrash: () => void;
   onRestore: () => void;
   onDelete: () => void;
@@ -22,6 +23,7 @@ export function NoteContextMenu({
   y,
   onPin,
   onMove,
+  onSticky,
   onTrash,
   onRestore,
   onDelete,
@@ -53,6 +55,10 @@ export function NoteContextMenu({
         </>
       ) : (
         <>
+          <button role="menuitem" onClick={onSticky}>
+            <StickyNote />
+            Open as Sticky
+          </button>
           <button role="menuitem" onClick={onPin}>
             {note.isPinned ? (
               <>

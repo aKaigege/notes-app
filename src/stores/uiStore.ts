@@ -1,5 +1,97 @@
 import { create } from "zustand";
-export type Theme="system"|"light"|"dark";
-type UI={theme:Theme;sidebarWidth:number;listWidth:number;lineHeight:number;setTheme:(t:Theme)=>void;setSidebarWidth:(n:number)=>void;setListWidth:(n:number)=>void;setLineHeight:(n:number)=>void};
-const stored=()=>localStorage.getItem("notes.theme") as Theme||"system";
-export const useUIStore=create<UI>((set)=>({theme:stored(),sidebarWidth:220,listWidth:320,lineHeight:Number(localStorage.getItem("notes.lineHeight"))||1.55,setTheme:(theme)=>{localStorage.setItem("notes.theme",theme);set({theme})},setSidebarWidth:(sidebarWidth)=>set({sidebarWidth}),setListWidth:(listWidth)=>set({listWidth}),setLineHeight:(lineHeight)=>{localStorage.setItem("notes.lineHeight",String(lineHeight));set({lineHeight})}}));
+
+export type Theme = "system" | "light" | "dark";
+export type MotionPreference = "system" | "reduce" | "full";
+export type StickyColor = "yellow" | "blue" | "green" | "pink" | "purple" | "gray";
+export type PrompterAlignment = "left" | "center" | "justify";
+
+type UI = {
+  theme: Theme;
+  motion: MotionPreference;
+  sidebarWidth: number;
+  listWidth: number;
+  fontSize: number;
+  lineHeight: number;
+  stickyColor: StickyColor;
+  prompterFontSize: number;
+  prompterLineHeight: number;
+  prompterWindowScale: number;
+  prompterAlignment: PrompterAlignment;
+  prompterSpeed: number;
+  prompterHoverPause: boolean;
+  prompterAutoClose: boolean;
+  setTheme: (value: Theme) => void;
+  setMotion: (value: MotionPreference) => void;
+  setSidebarWidth: (value: number) => void;
+  setListWidth: (value: number) => void;
+  setFontSize: (value: number) => void;
+  setLineHeight: (value: number) => void;
+  setStickyColor: (value: StickyColor) => void;
+  setPrompterFontSize: (value: number) => void;
+  setPrompterLineHeight: (value: number) => void;
+  setPrompterWindowScale: (value: number) => void;
+  setPrompterAlignment: (value: PrompterAlignment) => void;
+  setPrompterSpeed: (value: number) => void;
+  setPrompterHoverPause: (value: boolean) => void;
+  setPrompterAutoClose: (value: boolean) => void;
+  resetAppearance: () => void;
+};
+
+const read = (key: string) => localStorage.getItem(`notes.${key}`);
+const number = (key: string, fallback: number) => Number(read(key)) || fallback;
+const boolean = (key: string, fallback: boolean) => {
+  const value = read(key);
+  return value === null ? fallback : value === "true";
+};
+const save = (key: string, value: string | number | boolean) =>
+  localStorage.setItem(`notes.${key}`, String(value));
+
+const defaults = {
+  theme: "system" as Theme,
+  motion: "system" as MotionPreference,
+  fontSize: 17,
+  lineHeight: 1.55,
+  stickyColor: "yellow" as StickyColor,
+  prompterFontSize: 25,
+  prompterLineHeight: 1.3,
+  prompterWindowScale: 1,
+  prompterAlignment: "left" as PrompterAlignment,
+  prompterSpeed: 32,
+  prompterHoverPause: true,
+  prompterAutoClose: true,
+};
+
+export const useUIStore = create<UI>((set) => ({
+  theme: (read("theme") as Theme) || defaults.theme,
+  motion: (read("motion") as MotionPreference) || defaults.motion,
+  sidebarWidth: 220,
+  listWidth: 320,
+  fontSize: number("fontSize", defaults.fontSize),
+  lineHeight: number("lineHeight", defaults.lineHeight),
+  stickyColor: (read("stickyColor") as StickyColor) || defaults.stickyColor,
+  prompterFontSize: number("prompterFontSize", defaults.prompterFontSize),
+  prompterLineHeight: number("prompterLineHeight", defaults.prompterLineHeight),
+  prompterWindowScale: number("prompterWindowScale", defaults.prompterWindowScale),
+  prompterAlignment: (read("prompterAlignment") as PrompterAlignment) || defaults.prompterAlignment,
+  prompterSpeed: number("prompterSpeed", defaults.prompterSpeed),
+  prompterHoverPause: boolean("prompterHoverPause", defaults.prompterHoverPause),
+  prompterAutoClose: boolean("prompterAutoClose", defaults.prompterAutoClose),
+  setTheme: (theme) => { save("theme", theme); set({ theme }); },
+  setMotion: (motion) => { save("motion", motion); set({ motion }); },
+  setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
+  setListWidth: (listWidth) => set({ listWidth }),
+  setFontSize: (fontSize) => { save("fontSize", fontSize); set({ fontSize }); },
+  setLineHeight: (lineHeight) => { save("lineHeight", lineHeight); set({ lineHeight }); },
+  setStickyColor: (stickyColor) => { save("stickyColor", stickyColor); set({ stickyColor }); },
+  setPrompterFontSize: (prompterFontSize) => { save("prompterFontSize", prompterFontSize); set({ prompterFontSize }); },
+  setPrompterLineHeight: (prompterLineHeight) => { save("prompterLineHeight", prompterLineHeight); set({ prompterLineHeight }); },
+  setPrompterWindowScale: (prompterWindowScale) => { save("prompterWindowScale", prompterWindowScale); set({ prompterWindowScale }); },
+  setPrompterAlignment: (prompterAlignment) => { save("prompterAlignment", prompterAlignment); set({ prompterAlignment }); },
+  setPrompterSpeed: (prompterSpeed) => { save("prompterSpeed", prompterSpeed); set({ prompterSpeed }); },
+  setPrompterHoverPause: (prompterHoverPause) => { save("prompterHoverPause", prompterHoverPause); set({ prompterHoverPause }); },
+  setPrompterAutoClose: (prompterAutoClose) => { save("prompterAutoClose", prompterAutoClose); set({ prompterAutoClose }); },
+  resetAppearance: () => {
+    Object.entries(defaults).forEach(([key, value]) => save(key, value));
+    set(defaults);
+  },
+}));
