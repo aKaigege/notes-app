@@ -1,0 +1,226 @@
+import { useCallback, useEffect } from "react";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
+import Link from "@tiptap/extension-link";
+import {
+  Bold,
+  Italic,
+  List,
+  ListOrdered,
+  ListChecks,
+  Link as LinkIcon,
+  Trash2,
+  RotateCcw,
+  Save,
+  LoaderCircle,
+  FolderInput,
+  Rows3,
+} from "lucide-react";
+import type { Folder, Note } from "../../types/notes";
+import { documentJson, NoteService } from "../../services/noteService";
+import { useAutoSave } from "../../hooks/useAutoSave";
+import { useUIStore } from "../../stores/uiStore";
+type Props = {
+  note: Note;
+  service: NoteService;
+  folders: Folder[];
+  trash: boolean;
+  onSaved: (n: Note) => void;
+  onError: (s: string) => void;
+  onTrash: () => void;
+  onRestore: () => void;
+  onDelete: () => void;
+};
+export function NoteEditor({
+  note,
+  service,
+  folders,
+  trash,
+  onSaved,
+  onError,
+  onTrash,
+  onRestore,
+  onDelete,
+}: Props) {
+  const { lineHeight, setLineHeight } = useUIStore();
+  const saved = useCallback(onSaved, [onSaved]),
+    failed = useCallback(onError, [onError]);
+  const auto = useAutoSave(note, service, saved, failed);
+  const editor = useEditor({
+    extensions: [
+      StarterKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Link.configure({ openOnClick: false }),
+    ],
+    content: documentJson(note),
+    editable: !trash,
+    editorProps: {
+      attributes: {
+        class: "prose",
+        role: "textbox",
+        "aria-label": "Note content",
+      },
+    },
+    onUpdate: ({ editor }) =>
+      auto.schedule(editor.getJSON(), editor.getText({ blockSeparator: "\n" })),
+  });
+  useEffect(
+    () => () => {
+      void auto.flush();
+    },
+    [auto.flush],
+  );
+  if (!editor) return null;
+  const property = async (p: Partial<Pick<Note, "folderId" | "isPinned">>) => {
+    try {
+      onSaved(
+        await service.save(
+          note,
+          editor.getJSON(),
+          editor.getText({ blockSeparator: "\n" }),
+          p,
+        ),
+      );
+    } catch (e) {
+      onError(String(e));
+    }
+  };
+  const link = () => {
+    const url = prompt(
+      "Link URL",
+      editor.getAttributes("link").href || "https://",
+    );
+    if (url === null) return;
+    url
+      ? editor
+          .chain()
+          .focus()
+          .extendMarkRange("link")
+          .setLink({ href: url })
+          .run()
+      : editor.chain().focus().unsetLink().run();
+  };
+  return (
+    <>
+      <header className="editor-header">
+        <div className="toolbar" aria-label="Formatting">
+          <button
+            className={editor.isActive("bold") ? "on" : ""}
+            onClick={() => editor.chain().focus().toggleBold().run()}
+            aria-label="Bold"
+          >
+            <Bold />
+          </button>
+          <button
+            className={editor.isActive("italic") ? "on" : ""}
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+            aria-label="Italic"
+          >
+            <Italic />
+          </button>
+          <i />
+          <button
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+            aria-label="Bulleted list"
+          >
+            <List />
+          </button>
+          <button
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+            aria-label="Numbered list"
+          >
+            <ListOrdered />
+          </button>
+          <button
+            onClick={() => editor.chain().focus().toggleTaskList().run()}
+            aria-label="Checklist"
+          >
+            <ListChecks />
+          </button>
+          <button onClick={link} aria-label="Link">
+            <LinkIcon />
+          </button>
+          <label className="line-height" title="Line spacing">
+            <Rows3 />
+            <select
+              aria-label="Line spacing"
+              value={lineHeight}
+              onChange={(e) => setLineHeight(Number(e.target.value))}
+            >
+              <option value="0.6">Ultra Compact</option>
+              <option value="1.35">Compact</option>
+              <option value="1.55">Default</option>
+              <option value="1.75">Relaxed</option>
+              <option value="2">Double</option>
+            </select>
+          </label>
+        </div>
+        <div className="editor-actions">
+          <span className={`save ${auto.state}`}>
+            {auto.state === "saving" ? <LoaderCircle /> : <Save />}
+            {auto.state === "saved"
+              ? "Saved"
+              : auto.state === "dirty"
+                ? "Unsaved changes"
+                : auto.state === "saving"
+                  ? "Saving…"
+                  : "Save failed"}
+          </span>
+          {trash ? (
+            <>
+              <button onClick={onRestore}>
+                <RotateCcw />
+                Restore
+              </button>
+              <button className="danger" onClick={onDelete}>
+                <Trash2 />
+                Delete
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="folder-select">
+                <FolderInput />
+                <select
+                  value={note.folderId || ""}
+                  onChange={(e) =>
+                    void property({ folderId: e.target.value || null })
+                  }
+                >
+                  <option value="">No Folder</option>
+                  {folders.map((f) => (
+                    <option value={f.id} key={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {/* <button
+                className={note.isPinned ? "active-action" : ""}
+                onClick={() => void property({ isPinned: !note.isPinned })}
+              >
+                <Pin />
+                Pin
+              </button> */}
+              <button onClick={onTrash}>
+                <Trash2 />
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+      <div
+        className="editor-scroll"
+        style={{ "--editor-line-height": lineHeight } as React.CSSProperties}
+      >
+        <div className="editor-meta">
+          Edited {new Date(note.updatedAt).toLocaleString()}
+        </div>
+        <EditorContent editor={editor} />
+      </div>
+    </>
+  );
+}

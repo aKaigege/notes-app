@@ -1,0 +1,654 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #242421;
+  background: #fff;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --accent: #d8a52e;
+  --line: rgba(60, 60, 67, 0.13);
+  --muted: #6e6e73;
+  --sidebar: #eeeae2;
+  --list: #f8f7f4;
+  --surface: #fff;
+  --hover: rgba(0, 0, 0, 0.05);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+.dark {
+  color: #eee;
+  --line: rgba(255, 255, 255, 0.1);
+  --muted: #aaa;
+  --sidebar: #242321;
+  --list: #1d1d1b;
+  --surface: #171715;
+  --hover: rgba(255, 255, 255, 0.06);
+}
+.app-shell {
+  height: 100vh;
+  display: grid;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.sidebar,
+.note-list,
+.editor-pane {
+  min-width: 0;
+  overflow: hidden;
+}
+.sidebar {
+  background: var(--sidebar);
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 12px;
+}
+.traffic-space {
+  height: 48px;
+}
+.sidebar-title,
+.list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sidebar-title {
+  padding: 15px 15px 9px;
+  font-size: 18px;
+}
+.icon,
+.primary-icon,
+.toolbar button {
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  padding: 6px;
+  display: grid;
+  place-items: center;
+}
+.icon:hover,
+.toolbar button:hover {
+  background: var(--hover);
+}
+svg {
+  width: 18px;
+  height: 18px;
+}
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  padding: 7px 9px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.nav:hover,
+.nav.active {
+  background: var(--hover);
+}
+.nav.active {
+  font-weight: 600;
+}
+.folder-row {
+  display: flex;
+  position: relative;
+}
+.folder-row .row-menu {
+  opacity: 0;
+}
+.folder-row:hover .row-menu,
+.row-menu:focus {
+  opacity: 1;
+}
+.row-menu {
+  border: 0;
+  background: transparent;
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 3px;
+}
+.theme {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.theme span {
+  flex: 1;
+}
+.theme select,
+.sort select,
+.folder-select select {
+  border: 0;
+  background: transparent;
+  appearance: none;
+}
+.theme > svg:last-child {
+  width: 14px;
+}
+.resizer {
+  cursor: col-resize;
+  background: var(--line);
+  position: relative;
+  width: 1px;
+}
+.resizer:after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+.note-list {
+  background: var(--list);
+  display: flex;
+  flex-direction: column;
+}
+.note-list header {
+  padding: 15px 15px 9px;
+  border-bottom: 1px solid var(--line);
+}
+.list-heading h1 {
+  font-size: 22px;
+  margin: 0;
+}
+.list-heading span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.primary-icon {
+  background: var(--accent);
+  color: #fff;
+}
+.primary-icon:disabled {
+  opacity: 0.4;
+}
+.search {
+  height: 31px;
+  margin-top: 15px;
+  background: var(--hover);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 7px;
+}
+.search svg {
+  width: 15px;
+}
+.search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+.search kbd {
+  font-size: 11px;
+  color: var(--muted);
+}
+.sort {
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 9px;
+}
+.sort select {
+  padding-left: 4px;
+}
+.sort svg {
+  width: 12px;
+}
+.cards {
+  overflow: auto;
+  padding: 8px;
+}
+.note-card {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  padding: 12px;
+  border-radius: 0;
+}
+.note-card:hover {
+  background: var(--hover);
+}
+.note-card.selected {
+  background: var(--accent);
+  color: #fff;
+}
+.note-card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.note-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-card p {
+  margin: 5px 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.note-card.selected p,
+.note-card.selected time {
+  color: rgba(255, 255, 255, 0.82);
+}
+.note-card time {
+  font-size: 11px;
+  color: var(--muted);
+}
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.editor-header {
+  height: 49px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 15px;
+  gap: 10px;
+}
+.toolbar,
+.editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.toolbar i {
+  height: 20px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 4px;
+}
+.toolbar button.on,
+.toolbar button:active {
+  background: var(--hover);
+  color: var(--accent);
+}
+.editor-actions button,
+.editor-empty button {
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.editor-actions button:hover {
+  background: var(--hover);
+}
+.save {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.save svg {
+  width: 14px;
+}
+.save.error {
+  color: #d34b43;
+}
+.save.saving svg {
+  animation: spin 1s linear infinite;
+}
+.folder-select {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+}
+.folder-select svg {
+  width: 15px;
+}
+.active-action {
+  color: var(--accent) !important;
+}
+.danger {
+  color: #d34b43 !important;
+}
+.editor-scroll {
+  overflow: auto;
+  flex: 1;
+}
+.editor-meta {
+  width: 100%;
+  margin: 14px 0 0;
+  padding: 0 28px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+.ProseMirror {
+  width: 100%;
+  max-width: none;
+  min-height: calc(100vh - 110px);
+  margin: 0;
+  padding: 18px 28px 80px;
+  outline: none;
+  font-family: ui-serif, Georgia, serif;
+  font-size: 18px;
+  line-height: 1.68;
+}
+.ProseMirror p {
+  margin: 0.4em 0;
+}
+.ProseMirror p:first-child {
+  font-size: 34px;
+  line-height: 1.2;
+  font-weight: 700;
+  margin-bottom: 0.7em;
+}
+.ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding: 0;
+}
+.ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  gap: 8px;
+}
+.ProseMirror a {
+  color: #337dcc;
+  text-decoration: underline;
+}
+.empty,
+.editor-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  gap: 7px;
+  padding: 25px;
+}
+.empty svg,
+.editor-empty > svg {
+  width: 42px;
+  height: 42px;
+  opacity: 0.35;
+}
+.empty span,
+.editor-empty p {
+  font-size: 13px;
+  margin: 0;
+}
+.editor-empty button {
+  margin-top: 10px;
+  background: var(--accent);
+  color: #fff;
+}
+.error {
+  position: absolute;
+  z-index: 5;
+  top: 56px;
+  right: 16px;
+  max-width: 480px;
+  background: #a93530;
+  color: #fff;
+  border-radius: 9px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 28px #0004;
+}
+.error button {
+  margin-left: 12px;
+  border: 0;
+  background: #ffffff2b;
+  color: #fff;
+  border-radius: 5px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 850px) {
+  .app-shell {
+    grid-template-columns: 0 0 290px 1px minmax(360px, 1fr) !important;
+  }
+  .sidebar {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+/* macOS Notes-like typography and editor controls */
+html,
+body,
+button,
+input,
+select,
+.ProseMirror {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    "Segoe UI", sans-serif;
+}
+.ProseMirror {
+  font-size: 17px;
+  line-height: var(--editor-line-height, 1.55);
+}
+.ProseMirror p:first-child {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue",
+    sans-serif;
+}
+.line-height {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 5px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.line-height:hover {
+  background: var(--hover);
+}
+.line-height svg {
+  width: 16px;
+}
+.line-height select {
+  border: 0;
+  background: transparent;
+  appearance: none;
+  max-width: 88px;
+}
+.folder-menu {
+  position: absolute;
+  z-index: 8;
+  right: 2px;
+  top: 31px;
+  min-width: 132px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 10px 30px #0003;
+}
+.folder-menu button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.folder-menu button:hover {
+  background: var(--hover);
+}
+.dialog-backdrop {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  background: #0005;
+  display: grid;
+  place-items: center;
+}
+.dialog {
+  width: min(360px, calc(100vw - 32px));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 24px 70px #0006;
+}
+.dialog h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.dialog p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.dialog form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dialog input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--list);
+  padding: 9px 10px;
+  outline: none;
+}
+.dialog input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.dialog-actions button {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 14px;
+  background: var(--hover);
+}
+.dialog-actions .primary {
+  background: var(--accent);
+  color: #fff;
+}
+.dialog-actions .destructive {
+  background: #c94038;
+  color: #fff;
+}
+.dialog-actions button:disabled {
+  opacity: 0.55;
+}
+.note-context {
+  position: fixed;
+  z-index: 40;
+  width: 210px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 14px 38px #0004;
+  font-size: 13px;
+}
+.note-context button,
+.note-context label {
+  width: 100%;
+  min-height: 31px;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.note-context button:hover,
+.note-context label:hover {
+  background: var(--hover);
+}
+.note-context svg {
+  width: 16px;
+  height: 16px;
+}
+.note-context hr {
+  height: 1px;
+  border: 0;
+  background: var(--line);
+  margin: 4px;
+}
+.note-context label select {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  text-align: right;
+}
+.note-context .danger {
+  color: #d34b43;
+}
+.traffic-space,
+.list-drag-region {
+  -webkit-user-select: none;
+  user-select: none;
+  app-region: drag;
+}
+.note-list header {
+  position: relative;
+}
+.list-drag-region {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38px;
+  cursor: default;
+}

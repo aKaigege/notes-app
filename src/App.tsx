@@ -1,0 +1,536 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FileText,
+  Folder as FolderIcon,
+  Plus,
+  Search,
+  Trash2,
+  Settings2,
+  Pin,
+  Moon,
+  Sun,
+  Monitor,
+  ChevronDown,
+  MoreHorizontal,
+  Pencil,
+} from "lucide-react";
+import { tauriNoteRepository as repo } from "./repositories/noteRepository";
+import { NoteService } from "./services/noteService";
+import type { Folder, Note, NoteQuery } from "./types/notes";
+import { useUIStore, type Theme } from "./stores/uiStore";
+import { NoteEditor } from "./features/editor/NoteEditor";
+import {
+  FolderDialog,
+  type FolderDialogState,
+} from "./components/FolderDialog";
+import { NoteContextMenu } from "./components/NoteContextMenu";
+import { DeleteNoteDialog } from "./components/DeleteNoteDialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import "./App.css";
+
+const service = new NoteService(repo);
+const fmt = (iso: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function App() {
+  const [folders, setFolders] = useState<Folder[]>([]),
+    [notes, setNotes] = useState<Note[]>([]),
+    [selected, setSelected] = useState<string | null>(null),
+    [folder, setFolder] = useState<string | undefined>(),
+    [trash, setTrash] = useState(false),
+    [search, setSearch] = useState(""),
+    [sort, setSort] = useState<NoteQuery["sort"]>("updated"),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
+    [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null),
+    [folderMenu, setFolderMenu] = useState<string | null>(null),
+    [folderBusy, setFolderBusy] = useState(false),
+    [noteMenu, setNoteMenu] = useState<{
+      note: Note;
+      x: number;
+      y: number;
+    } | null>(null),
+    [deleteNote, setDeleteNote] = useState<Note | null>(null),
+    [deleteBusy, setDeleteBusy] = useState(false);
+  const {
+    theme,
+    setTheme,
+    sidebarWidth,
+    listWidth,
+    setSidebarWidth,
+    setListWidth,
+  } = useUIStore();
+  const current = notes.find((n) => n.id === selected) || null;
+  const query = useMemo(
+    () => ({ folderId: folder, search: search || undefined, trash, sort }),
+    [folder, search, trash, sort],
+  );
+  const load = useCallback(
+    async (q = query) => {
+      try {
+        setNotes(await repo.list(q));
+        setError("");
+      } catch (e) {
+        setError(errorText(e));
+      }
+    },
+    [query],
+  );
+  useEffect(() => {
+    repo
+      .bootstrap()
+      .then((x) => {
+        setFolders(x.folders);
+        setNotes(x.notes);
+        setSelected(x.notes[0]?.id ?? null);
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => {
+    if (!loading) {
+      void load();
+      setSelected(null);
+    }
+  }, [query, load, loading]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () =>
+      root.classList.toggle(
+        "dark",
+        theme === "dark" || (theme === "system" && media.matches),
+      );
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [theme]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        void createNote();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>("#note-search")?.focus();
+      }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  });
+  useEffect(() => {
+    const close = () => setNoteMenu(null);
+    addEventListener("click", close);
+    addEventListener("blur", close);
+    return () => {
+      removeEventListener("click", close);
+      removeEventListener("blur", close);
+    };
+  }, []);
+  const createNote = async () => {
+    try {
+      const n = await repo.create(folder);
+      setTrash(false);
+      setNotes((v) => [n, ...v]);
+      setSelected(n.id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const submitFolder = async (name?: string) => {
+    if (!folderDialog) return;
+    setFolderBusy(true);
+    try {
+      if (folderDialog.kind === "create") {
+        const created = await repo.createFolder(name!);
+        setFolders((v) => [...v, created]);
+        setFolder(created.id);
+        setTrash(false);
+      } else if (folderDialog.kind === "rename") {
+        await repo.renameFolder(folderDialog.folder.id, name!);
+        setFolders((v) =>
+          v.map((x) =>
+            x.id === folderDialog.folder.id ? { ...x, name: name! } : x,
+          ),
+        );
+      } else {
+        await repo.deleteFolder(folderDialog.folder.id);
+        setFolders((v) => v.filter((x) => x.id !== folderDialog.folder.id));
+        if (folder === folderDialog.folder.id) {
+          setFolder(undefined);
+          await load({ ...query, folderId: undefined });
+        }
+      }
+      setFolderDialog(null);
+      setFolderMenu(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+  const mutate = async (action: () => Promise<void>) => {
+    try {
+      await action();
+      setSelected(null);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const updateFromList = async (
+    n: Note,
+    patch: Partial<Pick<Note, "folderId" | "isPinned">>,
+  ) => {
+    try {
+      const updated = await repo.update(n.id, {
+        title: n.title,
+        contentJson: n.contentJson,
+        plainText: n.plainText,
+        folderId: patch.folderId === undefined ? n.folderId : patch.folderId,
+        isPinned: patch.isPinned ?? n.isPinned,
+        version: n.version,
+      });
+      setNotes((v) => v.map((x) => (x.id === updated.id ? updated : x)));
+      setNoteMenu(null);
+      if (folder && updated.folderId !== folder) await load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const permanentlyDelete = async () => {
+    if (!deleteNote) return;
+    setDeleteBusy(true);
+    try {
+      await repo.deletePermanently(deleteNote.id);
+      setDeleteNote(null);
+      setNoteMenu(null);
+      setSelected(null);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+  const resize = (
+    kind: "side" | "list",
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const start = e.clientX,
+      initial = kind === "side" ? sidebarWidth : listWidth;
+    const move = (x: number) => {
+      const n = Math.max(
+        kind === "side" ? 170 : 240,
+        Math.min(kind === "side" ? 320 : 480, initial + x - start),
+      );
+      kind === "side" ? setSidebarWidth(n) : setListWidth(n);
+    };
+    el.onpointermove = (x: PointerEvent) => move(x.clientX);
+    el.onpointerup = (x: PointerEvent) => {
+      move(x.clientX);
+      el.onpointermove = null;
+    };
+  };
+  const startWindowDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const appWindow = getCurrentWindow();
+    void (
+      e.detail === 2 ? appWindow.toggleMaximize() : appWindow.startDragging()
+    ).catch((reason) => setError(errorText(reason)));
+  };
+  return (
+    <main
+      className="app-shell"
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        gridTemplateColumns: `${sidebarWidth}px 1px ${listWidth}px 1px minmax(400px,1fr)`,
+      }}
+    >
+      <aside className="sidebar" aria-label="Folders">
+        <div className="sidebar-title">
+          <strong>Notes</strong>
+          <button
+            className="icon"
+            onClick={() => setFolderDialog({ kind: "create" })}
+            aria-label="New folder"
+          >
+            <Plus />
+          </button>
+        </div>
+        <nav>
+          <button
+            className={!folder && !trash ? "nav active" : "nav"}
+            onClick={() => {
+              setFolder(undefined);
+              setTrash(false);
+            }}
+          >
+            <FileText />
+            All Notes
+          </button>
+          {folders.map((f) => (
+            <div className="folder-row" key={f.id}>
+              <button
+                className={folder === f.id && !trash ? "nav active" : "nav"}
+                onDoubleClick={() =>
+                  setFolderDialog({ kind: "rename", folder: f })
+                }
+                onClick={() => {
+                  setFolder(f.id);
+                  setTrash(false);
+                  setFolderMenu(null);
+                }}
+              >
+                <FolderIcon />
+                {f.name}
+              </button>
+              <button
+                className="row-menu"
+                aria-label={`${f.name} options`}
+                aria-expanded={folderMenu === f.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFolderMenu((v) => (v === f.id ? null : f.id));
+                }}
+              >
+                <MoreHorizontal />
+              </button>
+              {folderMenu === f.id && (
+                <div className="folder-menu" role="menu">
+                  <button
+                    role="menuitem"
+                    onClick={() =>
+                      setFolderDialog({ kind: "rename", folder: f })
+                    }
+                  >
+                    <Pencil />
+                    Rename
+                  </button>
+                  <button
+                    className="danger"
+                    role="menuitem"
+                    onClick={() =>
+                      setFolderDialog({ kind: "delete", folder: f })
+                    }
+                  >
+                    <Trash2 />
+                    Delete
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+          <button
+            className={trash ? "nav active" : "nav"}
+            onClick={() => {
+              setTrash(true);
+              setFolder(undefined);
+            }}
+          >
+            <Trash2 />
+            Recently Deleted
+          </button>
+        </nav>
+        <div className="theme">
+          <Settings2 />
+          <span>Appearance</span>
+          <select
+            value={theme}
+            onChange={(e) => setTheme(e.target.value as Theme)}
+            aria-label="Theme"
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+          {theme === "dark" ? (
+            <Moon />
+          ) : theme === "light" ? (
+            <Sun />
+          ) : (
+            <Monitor />
+          )}
+        </div>
+      </aside>
+      <div className="resizer" onPointerDown={(e) => resize("side", e)} />
+      <section className="note-list" aria-label="Notes">
+        <header>
+          <div className="list-drag-region" onMouseDown={startWindowDrag} />
+          <div className="list-heading">
+            <div>
+              <h1>
+                {trash
+                  ? "Recently Deleted"
+                  : folders.find((f) => f.id === folder)?.name || "All Notes"}
+              </h1>
+              <span>{notes.length} notes</span>
+            </div>
+            <button
+              className="primary-icon"
+              onClick={createNote}
+              disabled={trash}
+              aria-label="New note"
+            >
+              <Plus />
+            </button>
+          </div>
+          <label className="search">
+            <Search />
+            <input
+              id="note-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search"
+            />
+            <kbd>⌘F</kbd>
+          </label>
+          <label className="sort">
+            Sort by{" "}
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as NoteQuery["sort"])}
+            >
+              <option value="updated">Date Edited</option>
+              <option value="created">Date Created</option>
+              <option value="title">Title</option>
+            </select>
+            <ChevronDown />
+          </label>
+        </header>
+        <div className="cards">
+          {loading ? (
+            <p className="empty">Loading…</p>
+          ) : notes.length === 0 ? (
+            <div className="empty">
+              <FileText />
+              <strong>
+                {search
+                  ? "No matching notes"
+                  : trash
+                    ? "Trash is empty"
+                    : "No notes yet"}
+              </strong>
+              <span>
+                {search
+                  ? "Try a different search."
+                  : trash
+                    ? "Deleted notes appear here."
+                    : "Create a note to start writing."}
+              </span>
+            </div>
+          ) : (
+            notes.map((n) => (
+              <button
+                key={n.id}
+                className={
+                  n.id === selected ? "note-card selected" : "note-card"
+                }
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelected(n.id);
+                  setNoteMenu({ note: n, x: e.clientX, y: e.clientY });
+                }}
+                onClick={() => setSelected(n.id)}
+              >
+                <div>
+                  <strong>{n.title || "Untitled"}</strong>
+                  {n.isPinned && <Pin />}
+                </div>
+                <p>{n.plainText?.split("\n")[1] || "No additional text"}</p>
+                <time>{fmt(n.updatedAt)}</time>
+              </button>
+            ))
+          )}
+        </div>
+      </section>
+      <div className="resizer" onPointerDown={(e) => resize("list", e)} />
+      <section className="editor-pane">
+        {error && (
+          <div className="error" role="alert">
+            {error}
+            <button onClick={() => setError("")}>Dismiss</button>
+          </div>
+        )}
+        {current ? (
+          <NoteEditor
+            key={current.id}
+            note={current}
+            service={service}
+            folders={folders}
+            trash={trash}
+            onSaved={(n) =>
+              setNotes((v) => v.map((x) => (x.id === n.id ? n : x)))
+            }
+            onError={setError}
+            onTrash={() => mutate(() => repo.moveToTrash(current.id))}
+            onRestore={() => mutate(() => repo.restore(current.id))}
+            onDelete={() => setDeleteNote(current)}
+          />
+        ) : (
+          <div className="editor-empty">
+            <FileText />
+            <h2>{notes.length ? "Select a note" : "Your notes live here"}</h2>
+            <p>
+              {trash
+                ? "Select a deleted note to restore it."
+                : "Choose a note from the list or create a new one."}
+            </p>
+            {!trash && (
+              <button onClick={createNote}>
+                <Plus />
+                New Note
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+      <FolderDialog
+        state={folderDialog}
+        busy={folderBusy}
+        onClose={() => setFolderDialog(null)}
+        onSubmit={(name) => void submitFolder(name)}
+      />
+      {noteMenu && (
+        <NoteContextMenu
+          {...noteMenu}
+          folders={folders}
+          trash={trash}
+          onPin={() =>
+            void updateFromList(noteMenu.note, {
+              isPinned: !noteMenu.note.isPinned,
+            })
+          }
+          onMove={(folderId) =>
+            void updateFromList(noteMenu.note, { folderId })
+          }
+          onTrash={() => void mutate(() => repo.moveToTrash(noteMenu.note.id))}
+          onRestore={() => void mutate(() => repo.restore(noteMenu.note.id))}
+          onDelete={() => {
+            setDeleteNote(noteMenu.note);
+          }}
+          onAfterClick={() => setNoteMenu(null)}
+        />
+      )}
+      <DeleteNoteDialog
+        note={deleteNote}
+        busy={deleteBusy}
+        onClose={() => setDeleteNote(null)}
+        onConfirm={() => void permanentlyDelete()}
+      />
+    </main>
+  );
+}
+export default App;
