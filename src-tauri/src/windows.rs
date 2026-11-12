@@ -295,6 +295,8 @@ pub fn open_teleprompter(
     window_scale: Option<f64>,
     alignment: Option<String>,
     speed: Option<f64>,
+    voice_follow: Option<bool>,
+    speech_locale: Option<String>,
     hover_pause: Option<bool>,
     auto_close: Option<bool>,
     window: WebviewWindow,
@@ -333,6 +335,8 @@ pub fn open_teleprompter(
                 _ => 0,
             },
             speed.unwrap_or(32.0),
+            voice_follow.unwrap_or(false),
+            speech_locale.as_deref().unwrap_or("en"),
             hover_pause.unwrap_or(true),
             auto_close.unwrap_or(true),
         )? {

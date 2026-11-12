@@ -23,6 +23,8 @@ fn main() {
         println!("cargo:rustc-link-lib=static=notes_native_teleprompter");
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=QuartzCore");
+        println!("cargo:rustc-link-lib=framework=Speech");
+        println!("cargo:rustc-link-lib=framework=AVFoundation");
     }
     tauri_build::build()
 }

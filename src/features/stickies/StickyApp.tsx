@@ -21,6 +21,7 @@ import { NoteService, documentJson } from "../../services/noteService";
 import { useAutoSave } from "../../hooks/useAutoSave";
 import { useUIStore } from "../../stores/uiStore";
 import type { Note } from "../../types/notes";
+import { useI18n } from "../../i18n";
 import "./sticky.css";
 import "./sticky-animation.css";
 
@@ -93,6 +94,7 @@ function StickyEditor({
   onSaved: (n: Note) => void;
 }) {
   const settings = useUIStore();
+  const { locale } = useI18n();
   const [mini, setMini] = useState(false),
     [palette, setPalette] = useState(false);
   const [color, setColor] = useState<StickyColor>(
@@ -210,6 +212,8 @@ function StickyEditor({
                   windowScale: settings.prompterWindowScale,
                   alignment: settings.prompterAlignment,
                   speed: settings.prompterSpeed,
+                  voiceFollow: settings.prompterScrollMode === "voice",
+                  speechLocale: settings.prompterSpeechLanguage === "app" ? locale : settings.prompterSpeechLanguage,
                   hoverPause: settings.prompterHoverPause,
                   autoClose: settings.prompterAutoClose,
                 });

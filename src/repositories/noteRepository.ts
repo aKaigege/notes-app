@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Bootstrap, Folder, Note, NotePatch, NoteQuery } from "../types/notes";
 
 type StickyDropPosition = { x: number; y: number };
-export type TeleprompterOptions = { fontSize:number; lineHeight:number; windowScale:number; alignment:"left"|"center"|"justify"; speed:number; hoverPause:boolean; autoClose:boolean };
+export type TeleprompterOptions = { fontSize:number; lineHeight:number; windowScale:number; alignment:"left"|"center"|"justify"; speed:number; voiceFollow:boolean; speechLocale:string; hoverPause:boolean; autoClose:boolean };
 
 export interface NoteRepository {
   bootstrap(): Promise<Bootstrap>; list(query:NoteQuery):Promise<Note[]>; getById(id:string):Promise<Note|null>;

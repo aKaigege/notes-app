@@ -1,4 +1,5 @@
 import type { Note } from "../types/notes";
+import { useI18n } from "../i18n";
 type Props = {
   note: Note | null;
   busy: boolean;
@@ -6,6 +7,7 @@ type Props = {
   onConfirm: () => void;
 };
 export function DeleteNoteDialog({ note, busy, onClose, onConfirm }: Props) {
+  const { t } = useI18n();
   if (!note) return null;
   return (
     <div
@@ -22,17 +24,17 @@ export function DeleteNoteDialog({ note, busy, onClose, onConfirm }: Props) {
         aria-labelledby="delete-note-title"
       >
         <h2 id="delete-note-title">
-          Delete “{note.title || "Untitled"}” permanently?
+          {t("deleteNoteTitle", { name: note.title || t("untitled") })}
         </h2>
         <p>
-          This note will be removed immediately. This action cannot be undone.
+          {t("deleteNoteMessage")}
         </p>
         <div className="dialog-actions">
           <button disabled={busy} onClick={onClose}>
-            Cancel
+            {t("cancel")}
           </button>
           <button disabled={busy} className="destructive" onClick={onConfirm}>
-            {busy ? "Deleting…" : "Delete Permanently"}
+            {busy ? t("deleting") : t("deletePermanently")}
           </button>
         </div>
       </section>

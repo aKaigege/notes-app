@@ -29,10 +29,11 @@ import { NoteContextMenu } from "./components/NoteContextMenu";
 import { DeleteNoteDialog } from "./components/DeleteNoteDialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./App.css";
+import { useI18n } from "./i18n";
 
 const service = new NoteService(repo);
-const fmt = (iso: string) =>
-  new Intl.DateTimeFormat(undefined, {
+const fmt = (iso: string, locale: string) =>
+  new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -77,6 +78,10 @@ const stickyDragIcon = () => {
 };
 
 function App() {
+  const { t, locale } = useI18n();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
   const stickyPrepare = useRef<Promise<void> | null>(null);
   const stickyDragImage = useRef<HTMLCanvasElement | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]),
@@ -111,6 +116,8 @@ function App() {
     prompterWindowScale,
     prompterAlignment,
     prompterSpeed,
+    prompterScrollMode,
+    prompterSpeechLanguage,
     prompterHoverPause,
     prompterAutoClose,
   } = useUIStore();
@@ -325,13 +332,13 @@ function App() {
         gridTemplateColumns: `${sidebarWidth}px 1px ${listWidth}px 1px minmax(400px,1fr)`,
       }}
     >
-      <aside className="sidebar" aria-label="Folders">
+      <aside className="sidebar" aria-label={t("folders")}>
         <div className="sidebar-title">
-          <strong>Notes</strong>
+          <strong>{t("notes")}</strong>
           <button
             className="icon"
             onClick={() => setFolderDialog({ kind: "create" })}
-            aria-label="New folder"
+            aria-label={t("newFolder")}
           >
             <Plus />
           </button>
@@ -345,7 +352,7 @@ function App() {
             }}
           >
             <FileText />
-            All Notes
+            {t("allNotes")}
           </button>
           {folders.map((f) => (
             <div className="folder-row" key={f.id} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setFolderMenu(f.id); }}>
@@ -365,7 +372,7 @@ function App() {
               </button>
               <button
                 className="row-menu"
-                aria-label={`${f.name} options`}
+                aria-label={t("folderOptions", { name: f.name })}
                 aria-expanded={folderMenu === f.id}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -381,7 +388,7 @@ function App() {
                     onClick={() => void openFolderAsStickies(f.id)}
                   >
                     <StickyNote />
-                    Open as Stickies
+                    {t("openAsStickies")}
                   </button>
                   <button
                     role="menuitem"
@@ -390,7 +397,7 @@ function App() {
                     }
                   >
                     <Pencil />
-                    Rename
+                    {t("rename")}
                   </button>
                   <button
                     className="danger"
@@ -400,7 +407,7 @@ function App() {
                     }
                   >
                     <Trash2 />
-                    Delete
+                    {t("delete")}
                   </button>
                 </div>
               )}
@@ -414,12 +421,12 @@ function App() {
             }}
           >
             <Trash2 />
-            Recently Deleted
+            {t("recentlyDeleted")}
           </button>
         </nav>
-        <button className="theme" onClick={() => setAppearanceOpen(true)} aria-label="Open appearance settings">
+        <button className="theme" onClick={() => setAppearanceOpen(true)} aria-label={t("openAppearance")}>
           <Settings2 />
-          <span>Appearance</span>
+          <span>{t("appearance")}</span>
           {theme === "dark" ? (
             <Moon />
           ) : theme === "light" ? (
@@ -430,23 +437,23 @@ function App() {
         </button>
       </aside>
       <div className="resizer" onPointerDown={(e) => resize("side", e)} />
-      <section className="note-list" aria-label="Notes">
+      <section className="note-list" aria-label={t("notes")}>
         <header>
           <div className="list-drag-region" onMouseDown={startWindowDrag} />
           <div className="list-heading">
             <div>
               <h1>
                 {trash
-                  ? "Recently Deleted"
-                  : folders.find((f) => f.id === folder)?.name || "All Notes"}
+                  ? t("recentlyDeleted")
+                  : folders.find((f) => f.id === folder)?.name || t("allNotes")}
               </h1>
-              <span>{notes.length} notes</span>
+              <span>{t("noteCount", { count: notes.length })}</span>
             </div>
             <button
               className="primary-icon"
               onClick={createNote}
               disabled={trash}
-              aria-label="New note"
+              aria-label={t("newNote")}
             >
               <Plus />
             </button>
@@ -457,42 +464,42 @@ function App() {
               id="note-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search"
+              placeholder={t("search")}
             />
             <kbd>⌘F</kbd>
           </label>
           <label className="sort">
-            Sort by{" "}
+            {t("sortBy")}{" "}
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as NoteQuery["sort"])}
             >
-              <option value="updated">Date Edited</option>
-              <option value="created">Date Created</option>
-              <option value="title">Title</option>
+              <option value="updated">{t("dateEdited")}</option>
+              <option value="created">{t("dateCreated")}</option>
+              <option value="title">{t("title")}</option>
             </select>
             <ChevronDown />
           </label>
         </header>
         <div className="cards">
           {loading ? (
-            <p className="empty">Loading…</p>
+            <p className="empty">{t("loading")}</p>
           ) : notes.length === 0 ? (
             <div className="empty">
               <FileText />
               <strong>
                 {search
-                  ? "No matching notes"
+                  ? t("noMatches")
                   : trash
-                    ? "Trash is empty"
-                    : "No notes yet"}
+                    ? t("trashEmpty")
+                    : t("noNotes")}
               </strong>
               <span>
                 {search
-                  ? "Try a different search."
+                  ? t("trySearch")
                   : trash
-                    ? "Deleted notes appear here."
-                    : "Create a note to start writing."}
+                    ? t("deletedAppear")
+                    : t("createFirst")}
               </span>
             </div>
           ) : (
@@ -535,11 +542,11 @@ function App() {
                 }}
               >
                 <div>
-                  <strong>{n.title || "Untitled"}</strong>
+                  <strong>{n.title || t("untitled")}</strong>
                   {n.isPinned && <Pin />}
                 </div>
-                <p>{n.plainText?.split("\n")[1] || "No additional text"}</p>
-                <time>{fmt(n.updatedAt)}</time>
+                <p>{n.plainText?.split("\n")[1] || t("noText")}</p>
+                <time>{fmt(n.updatedAt, locale)}</time>
               </button>
             ))
           )}
@@ -550,7 +557,7 @@ function App() {
         {error && (
           <div className="error" role="alert">
             {error}
-            <button onClick={() => setError("")}>Dismiss</button>
+            <button onClick={() => setError("")}>{t("dismiss")}</button>
           </div>
         )}
         {current ? (
@@ -574,6 +581,8 @@ function App() {
                 windowScale: prompterWindowScale,
                 alignment: prompterAlignment,
                 speed: prompterSpeed,
+                voiceFollow: prompterScrollMode === "voice",
+                speechLocale: prompterSpeechLanguage === "app" ? locale : prompterSpeechLanguage,
                 hoverPause: prompterHoverPause,
                 autoClose: prompterAutoClose,
               }).catch((reason) =>
@@ -584,16 +593,16 @@ function App() {
         ) : (
           <div className="editor-empty">
             <FileText />
-            <h2>{notes.length ? "Select a note" : "Your notes live here"}</h2>
+            <h2>{notes.length ? t("selectNote") : t("notesLive")}</h2>
             <p>
               {trash
-                ? "Select a deleted note to restore it."
-                : "Choose a note from the list or create a new one."}
+                ? t("selectDeleted")
+                : t("chooseNote")}
             </p>
             {!trash && (
               <button onClick={createNote}>
                 <Plus />
-                New Note
+                {t("newNoteButton")}
               </button>
             )}
           </div>

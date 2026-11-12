@@ -1,5 +1,6 @@
 import { FolderInput, Pin, PinOff, RotateCcw, Trash2, StickyNote } from "lucide-react";
 import type { Folder, Note } from "../types/notes";
+import { useI18n } from "../i18n";
 
 type Props = {
   note: Note;
@@ -29,6 +30,7 @@ export function NoteContextMenu({
   onDelete,
   onAfterClick,
 }: Props) {
+  const { t } = useI18n();
   const left = Math.min(x, window.innerWidth - 220),
     top = Math.min(y, window.innerHeight - 260);
   return (
@@ -45,42 +47,42 @@ export function NoteContextMenu({
         <>
           <button role="menuitem" onClick={onRestore}>
             <RotateCcw />
-            Restore
+            {t("restore")}
           </button>
           <hr />
           <button className="danger" role="menuitem" onClick={onDelete}>
             <Trash2 />
-            Delete Permanently…
+            {t("deletePermanently")}…
           </button>
         </>
       ) : (
         <>
           <button role="menuitem" onClick={onSticky}>
             <StickyNote />
-            Open as Sticky
+            {t("openAsSticky")}
           </button>
           <button role="menuitem" onClick={onPin}>
             {note.isPinned ? (
               <>
                 <PinOff />
-                Unpin
+                {t("unpin")}
               </>
             ) : (
               <>
                 <Pin />
-                Pin Note
+                {t("pinNote")}
               </>
             )}
           </button>
           <label>
             <FolderInput />
-            Move to
+            {t("moveTo")}
             <select
-              aria-label="Move note to folder"
+              aria-label={t("moveNoteFolder")}
               value={note.folderId || ""}
               onChange={(e) => onMove(e.target.value || null)}
             >
-              <option value="">All Notes</option>
+              <option value="">{t("allNotes")}</option>
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
@@ -91,7 +93,7 @@ export function NoteContextMenu({
           <hr />
           <button className="danger" role="menuitem" onClick={onTrash}>
             <Trash2 />
-            Move to Recently Deleted
+            {t("moveToDeleted")}
           </button>
         </>
       )}
