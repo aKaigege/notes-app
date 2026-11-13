@@ -141,7 +141,7 @@ export function TeleprompterApp() {
   return (
     <main
       className={`prompter-shell ${expanded ? "is-expanded" : ""} ${closing ? "is-closing" : ""}`}
-      style={{ "--prompter-line-height": settings.prompterLineHeight, "--prompter-font-size": `${settings.prompterFontSize}px` } as React.CSSProperties}
+      style={{ "--prompter-line-height": settings.prompterLineHeight, "--prompter-font-size": `${settings.prompterFontSize}px`, "--prompter-opacity": settings.prompterOpacity } as React.CSSProperties}
       onMouseEnter={() => settings.prompterHoverPause && setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >

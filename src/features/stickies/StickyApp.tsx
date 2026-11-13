@@ -16,10 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { emit, listen } from "@tauri-apps/api/event";
 import { tauriNoteRepository as repo } from "../../repositories/noteRepository";
 import { NoteService, documentJson } from "../../services/noteService";
 import { useAutoSave } from "../../hooks/useAutoSave";
-import { useUIStore } from "../../stores/uiStore";
+import { readPrompterPreferences, readSavedStickyNoteColor, readStickyNoteColor, saveStickyNoteColor, useUIStore } from "../../stores/uiStore";
 import type { Note } from "../../types/notes";
 import { useI18n } from "../../i18n";
 import "./sticky.css";
@@ -97,12 +98,31 @@ function StickyEditor({
   const { locale } = useI18n();
   const [mini, setMini] = useState(false),
     [palette, setPalette] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    const stops: Array<() => void> = [];
+    const retain = (unlisten: () => void) => disposed ? unlisten() : stops.push(unlisten);
+    void listen<number>("appearance:sticky-opacity", ({ payload }) => {
+      if (Number.isFinite(payload)) useUIStore.setState({ stickyOpacity: payload });
+    }).then(retain);
+    void listen<StickyColor>("appearance:sticky-color", ({ payload }) => {
+      if (colors.includes(payload) && !readSavedStickyNoteColor(note.id)) {
+        setColor(payload);
+      }
+    }).then(retain);
+    void listen<{ noteId: string; color: StickyColor }>("sticky:color-changed", ({ payload }) => {
+      if (payload.noteId === note.id && colors.includes(payload.color)) setColor(payload.color);
+    }).then(retain);
+    return () => {
+      disposed = true;
+      stops.forEach((stop) => stop());
+    };
+  }, [note.id]);
   const [color, setColor] = useState<StickyColor>(
     () =>
-      (localStorage.getItem(`sticky.color.${note.id}`) as StickyColor) ||
-      settings.stickyColor,
+      readStickyNoteColor(note.id, settings.stickyColor),
   );
-  const expandedSize = useRef({ width: 300, height: 320 });
+  const expandedSize = useRef({ width: 260, height: 240 });
   const saved = useCallback(onSaved, [onSaved]);
   const failed = useCallback((e: string) => console.error(e), []);
   const auto = useAutoSave(note, service, saved, failed);
@@ -128,9 +148,10 @@ function StickyEditor({
     if (e.button === 0) void getCurrentWindow().startDragging();
   };
   const chooseColor = (next: StickyColor) => {
-    localStorage.setItem(`sticky.color.${note.id}`, next);
+    saveStickyNoteColor(note.id, next);
     setColor(next);
     setPalette(false);
+    void emit("sticky:color-changed", { noteId: note.id, color: next });
   };
   const toggleMini = async () => {
     const win = getCurrentWindow();
@@ -142,7 +163,7 @@ function StickyEditor({
         width: current.width,
         height: Math.max(current.height, 180),
       };
-      await win.setMinSize(new LogicalSize(260, 44));
+      await win.setMinSize(new LogicalSize(220, 44));
       await win.setResizable(false);
       await win.setSize(new LogicalSize(current.width, 44));
       setMini(true);
@@ -153,11 +174,21 @@ function StickyEditor({
           expandedSize.current.height,
         ),
       );
-      await win.setMinSize(new LogicalSize(260, 180));
+      await win.setMinSize(new LogicalSize(220, 140));
       await win.setResizable(true);
       setMini(false);
     }
   };
+  useEffect(() => {
+    const setGroupMode = (event: Event) => {
+      const mode = (event as CustomEvent<string>).detail;
+      if ((mode === "mini" && !mini) || (mode === "expanded" && mini)) {
+        void toggleMini();
+      }
+    };
+    window.addEventListener("sticky-group-mode", setGroupMode);
+    return () => window.removeEventListener("sticky-group-mode", setGroupMode);
+  }, [mini]);
   return (
     <main
       className={`sticky-shell ${mini ? "is-mini" : ""}`}
@@ -166,6 +197,7 @@ function StickyEditor({
         {
           "--sticky-line-height": settings.lineHeight,
           "--sticky-font-size": `${Math.max(14, settings.fontSize - 1)}px`,
+          "--sticky-opacity-percent": `${Math.round(settings.stickyOpacity * 100)}%`,
         } as React.CSSProperties
       }
     >
@@ -206,16 +238,18 @@ function StickyEditor({
             <button
               onClick={async () => {
                 await auto.flush();
+                const current = readPrompterPreferences();
                 await repo.openTeleprompter(note.id, {
-                  fontSize: settings.prompterFontSize,
-                  lineHeight: settings.prompterLineHeight,
-                  windowScale: settings.prompterWindowScale,
-                  alignment: settings.prompterAlignment,
-                  speed: settings.prompterSpeed,
-                  voiceFollow: settings.prompterScrollMode === "voice",
-                  speechLocale: settings.prompterSpeechLanguage === "app" ? locale : settings.prompterSpeechLanguage,
-                  hoverPause: settings.prompterHoverPause,
-                  autoClose: settings.prompterAutoClose,
+                  fontSize: current.fontSize,
+                  lineHeight: current.lineHeight,
+                  windowScale: current.windowScale,
+                  opacity: current.opacity,
+                  alignment: current.alignment,
+                  speed: current.speed,
+                  voiceFollow: current.scrollMode === "voice",
+                  speechLocale: current.speechLanguage === "app" ? locale : current.speechLanguage,
+                  hoverPause: current.hoverPause,
+                  autoClose: current.autoClose,
                 });
               }}
               title="Open teleprompter"

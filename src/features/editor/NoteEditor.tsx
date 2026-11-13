@@ -1,4 +1,5 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { emit } from "@tauri-apps/api/event";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -16,11 +17,14 @@ import {
   FolderInput,
   Rows3,
   MonitorPlay,
+  Palette,
 } from "lucide-react";
 import type { Folder, Note } from "../../types/notes";
 import { documentJson, NoteService } from "../../services/noteService";
 import { useAutoSave } from "../../hooks/useAutoSave";
-import { useUIStore } from "../../stores/uiStore";
+import { readStickyNoteColor, saveStickyNoteColor, useUIStore, type StickyColor } from "../../stores/uiStore";
+
+const stickyColors: StickyColor[] = ["yellow", "blue", "green", "pink", "purple", "gray"];
 type Props = {
   note: Note;
   service: NoteService;
@@ -32,6 +36,7 @@ type Props = {
   onRestore: () => void;
   onDelete: () => void;
   onTeleprompter: () => void;
+  onWindowDrag: (event: React.MouseEvent<HTMLElement>) => void;
 };
 export function NoteEditor({
   note,
@@ -44,8 +49,11 @@ export function NoteEditor({
   onRestore,
   onDelete,
   onTeleprompter,
+  onWindowDrag,
 }: Props) {
-  const { fontSize, lineHeight, setLineHeight } = useUIStore();
+  const { fontSize, lineHeight, setLineHeight, stickyColor } = useUIStore();
+  const [colorPalette, setColorPalette] = useState(false);
+  const [stickyNoteColor, setStickyNoteColor] = useState(() => readStickyNoteColor(note.id, stickyColor));
   const saved = useCallback(onSaved, [onSaved]),
     failed = useCallback(onError, [onError]);
   const auto = useAutoSave(note, service, saved, failed);
@@ -104,9 +112,15 @@ export function NoteEditor({
           .run()
       : editor.chain().focus().unsetLink().run();
   };
+  const chooseStickyColor = (color: StickyColor) => {
+    saveStickyNoteColor(note.id, color);
+    setStickyNoteColor(color);
+    setColorPalette(false);
+    void emit("sticky:color-changed", { noteId: note.id, color });
+  };
   return (
     <>
-      <header className="editor-header">
+      <header className="editor-header window-drag-region" onMouseDown={onWindowDrag}>
         <div className="toolbar" aria-label="Formatting">
           <button
             className={editor.isActive("bold") ? "on" : ""}
@@ -173,6 +187,20 @@ export function NoteEditor({
             </>
           ) : (
             <>
+              <div className="note-sticky-color-control">
+                <button
+                  onClick={() => setColorPalette((visible) => !visible)}
+                  title="Sticky color"
+                  aria-label="Sticky color"
+                  aria-expanded={colorPalette}
+                >
+                  <Palette />
+                  <span className="note-sticky-color" data-color={stickyNoteColor} />
+                </button>
+                {colorPalette && <div className="note-sticky-palette" role="menu" aria-label="Sticky color">
+                  {stickyColors.map((color) => <button key={color} type="button" role="menuitem" className={color === stickyNoteColor ? "selected" : ""} data-color={color} aria-label={color} onClick={() => chooseStickyColor(color)} />)}
+                </div>}
+              </div>
               {note.plainText.split(/\r?\n/).length > 1 && (
                 <button
                   onClick={async () => {

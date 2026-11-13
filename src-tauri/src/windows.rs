@@ -7,8 +7,9 @@ use tauri::{
 
 use crate::notes::Database;
 
-const STICKY_WIDTH: f64 = 300.0;
-const STICKY_HEIGHT: f64 = 320.0;
+const STICKY_WIDTH: f64 = 260.0;
+const STICKY_HEIGHT: f64 = 240.0;
+const STICKY_GROUP_WIDTH: f64 = 284.0;
 const STICKY_GAP: f64 = 12.0;
 const PROMPTER_WIDTH: f64 = 360.0;
 const PROMPTER_HEIGHT: f64 = 240.0;
@@ -75,6 +76,223 @@ pub fn open_sticky(note_id: String, at_cursor: bool, app: AppHandle) -> Result<(
     open_sticky_at_position(note_id, drop_position, app)
 }
 
+#[tauri::command]
+pub fn open_sticky_group(
+    folder_id: String,
+    _note_ids: Vec<String>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let group_label = format!("sticky-group-{folder_id}");
+    let main = app.get_webview_window("main").ok_or("Main window not found")?;
+    let monitor = main
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("Monitor not found")?;
+    let scale = monitor.scale_factor();
+    let monitor_origin = monitor.position();
+    let logical_origin = monitor_origin.to_logical::<f64>(scale);
+    let logical_size = monitor.size().to_logical::<f64>(scale);
+    let group_height = (logical_size.height - 64.0).max(180.0);
+    let existing_group = app.get_webview_window(&group_label);
+    let (x, y) = if let Some(group) = &existing_group {
+        let position = group.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
+        (position.x, position.y)
+    } else {
+        let group_count = app
+            .webview_windows()
+            .keys()
+            .filter(|label| label.starts_with("sticky-group-"))
+            .count() as f64;
+        (
+            logical_origin.x + 16.0 + group_count * (STICKY_GROUP_WIDTH + STICKY_GAP),
+            logical_origin.y + 48.0,
+        )
+    };
+
+    let group = if let Some(group) = existing_group {
+        group
+    } else {
+        WebviewWindowBuilder::new(
+            &app,
+            &group_label,
+            WebviewUrl::App(format!("index.html?view=sticky-group&folderId={folder_id}").into()),
+        )
+        .title("Sticky Group")
+        .inner_size(STICKY_GROUP_WIDTH, group_height)
+        .position(x, y)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .resizable(false)
+        .shadow(true)
+        .build()
+        .map_err(|e| e.to_string())?
+    };
+    group
+        .set_size(LogicalSize::new(STICKY_GROUP_WIDTH, group_height))
+        .map_err(|e| e.to_string())?;
+    group.show().map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn layout_sticky_group(
+    folder_id: String,
+    note_ids: Vec<String>,
+    scroll_offset: f64,
+    mini: bool,
+    app: AppHandle,
+) -> Result<(), String> {
+    let group = app
+        .get_webview_window(&format!("sticky-group-{folder_id}"))
+        .ok_or("Sticky group not found")?;
+    let origin = group.outer_position().map_err(|e| e.to_string())?;
+    let size = group.outer_size().map_err(|e| e.to_string())?;
+    let scale = group.scale_factor().map_err(|e| e.to_string())?;
+    let spacing = if mini { 44.0 + STICKY_GAP } else { STICKY_HEIGHT + STICKY_GAP };
+    for (index, note_id) in note_ids.into_iter().enumerate() {
+        if let Some(window) = app.get_webview_window(&format!("sticky-{note_id}")) {
+            let logical_y = 50.0 + index as f64 * spacing - scroll_offset;
+            let sticky_height = if mini { 44.0 } else { STICKY_HEIGHT };
+            let visible = logical_y >= 44.0
+                && logical_y + sticky_height <= size.height as f64 / scale;
+            if visible {
+                window.set_position(PhysicalPosition::new(
+                    origin.x + (((STICKY_GROUP_WIDTH - STICKY_WIDTH) / 2.0) * scale).round() as i32,
+                    origin.y + (logical_y * scale).round() as i32,
+                )).map_err(|e| e.to_string())?;
+                if !window.is_visible().map_err(|e| e.to_string())? {
+                    window.show().map_err(|e| e.to_string())?;
+                }
+            } else {
+                window.hide().map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reconcile_sticky_group(
+    note_id: String,
+    current_group: Option<String>,
+    app: AppHandle,
+) -> Result<Option<String>, String> {
+    let sticky = app
+        .get_webview_window(&format!("sticky-{note_id}"))
+        .ok_or("Sticky not found")?;
+    let position = sticky.outer_position().map_err(|e| e.to_string())?;
+    let size = sticky.outer_size().map_err(|e| e.to_string())?;
+    let center_x = position.x + size.width as i32 / 2;
+    let center_y = position.y + 22;
+    let target = app.webview_windows().into_iter().find_map(|(label, group)| {
+        if !label.starts_with("sticky-group-") { return None; }
+        let p = group.outer_position().ok()?;
+        let s = group.outer_size().ok()?;
+        (center_x >= p.x && center_x < p.x + s.width as i32
+            && center_y >= p.y && center_y < p.y + s.height as i32)
+            .then(|| label.trim_start_matches("sticky-group-").to_string())
+    });
+    if target != current_group {
+        let script = if let Some(group) = &target {
+            format!("localStorage.setItem('sticky.group.{note_id}','{group}')")
+        } else {
+            format!("localStorage.removeItem('sticky.group.{note_id}')")
+        };
+        sticky.eval(&script).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(child) = sticky.ns_window() {
+                let child = child as usize;
+                if let Some(previous) = &current_group {
+                    if let Some(parent) = app.get_webview_window(&format!("sticky-group-{previous}")) {
+                        if let Ok(parent) = parent.ns_window() {
+                            let parent = parent as usize;
+                            let _ = app.run_on_main_thread(move || unsafe {
+                                crate::macos_drag::detach_child_window(parent, child);
+                            });
+                        }
+                    }
+                }
+                if let Some(next) = &target {
+                    if let Some(parent) = app.get_webview_window(&format!("sticky-group-{next}")) {
+                        if let Ok(parent) = parent.ns_window() {
+                            let parent = parent as usize;
+                            let _ = app.run_on_main_thread(move || unsafe {
+                                crate::macos_drag::attach_child_window(parent, child);
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+pub fn close_sticky_group(
+    folder_id: String,
+    note_ids: Vec<String>,
+    app: AppHandle,
+) -> Result<(), String> {
+    for note_id in note_ids {
+        if let Some(window) = app.get_webview_window(&format!("sticky-{note_id}")) {
+            window.close().map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(group) = app.get_webview_window(&format!("sticky-group-{folder_id}")) {
+        group.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_sticky_group_mode(
+    folder_id: String,
+    note_ids: Vec<String>,
+    mode: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    if !matches!(mode.as_str(), "mini" | "expanded" | "collapse" | "show") {
+        return Err("Invalid sticky group mode".into());
+    }
+    let group = app.get_webview_window(&format!("sticky-group-{folder_id}"));
+    let (group_position, scale) = if let Some(group) = &group {
+        let scale = group.scale_factor().map_err(|e| e.to_string())?;
+        (Some(group.outer_position().map_err(|e| e.to_string())?), scale)
+    } else {
+        (None, 1.0)
+    };
+    for (index, note_id) in note_ids.into_iter().enumerate() {
+        if let Some(window) = app.get_webview_window(&format!("sticky-{note_id}")) {
+            match mode.as_str() {
+                "collapse" => window.hide().map_err(|e| e.to_string())?,
+                "show" => window.show().map_err(|e| e.to_string())?,
+                _ => window
+                    .eval(&format!(
+                        "window.dispatchEvent(new CustomEvent('sticky-group-mode',{{detail:'{}'}}))",
+                        mode
+                    ))
+                    .map_err(|e| e.to_string())?,
+            }
+            if let Some(origin) = group_position {
+                if mode == "mini" || mode == "expanded" {
+                    let spacing = if mode == "mini" { 44.0 + STICKY_GAP } else { STICKY_HEIGHT + STICKY_GAP };
+                    window
+                        .set_position(PhysicalPosition::new(
+                            origin.x + (((STICKY_GROUP_WIDTH - STICKY_WIDTH) / 2.0) * scale).round() as i32,
+                            origin.y + ((50.0 + index as f64 * spacing) * scale).round() as i32,
+                        ))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn open_sticky_at_position(
     note_id: String,
     drop_position: Option<PhysicalPosition<i32>>,
@@ -134,9 +352,10 @@ fn open_sticky_at_position(
     )
     .title("Sticky Note")
     .inner_size(STICKY_WIDTH, STICKY_HEIGHT)
-    .min_inner_size(260.0, 180.0)
+    .min_inner_size(220.0, 140.0)
     .position(x, y)
     .decorations(false)
+    .transparent(true)
     .always_on_top(true)
     .resizable(true)
     .shadow(true)
@@ -180,8 +399,9 @@ pub fn prepare_sticky(note_id: String, app: AppHandle) -> Result<(), String> {
     )
     .title("Sticky Note")
     .inner_size(STICKY_WIDTH, STICKY_HEIGHT)
-    .min_inner_size(260.0, 180.0)
+    .min_inner_size(220.0, 140.0)
     .decorations(false)
+    .transparent(true)
     .always_on_top(true)
     .resizable(true)
     .shadow(true)
@@ -293,6 +513,7 @@ pub fn open_teleprompter(
     font_size: Option<f64>,
     line_height: Option<f64>,
     window_scale: Option<f64>,
+    opacity: Option<f64>,
     alignment: Option<String>,
     speed: Option<f64>,
     voice_follow: Option<bool>,
@@ -329,6 +550,7 @@ pub fn open_teleprompter(
             font_size.unwrap_or(25.0),
             line_height.unwrap_or(1.3),
             window_scale,
+            opacity.unwrap_or(0.86).clamp(0.55, 1.0),
             match alignment.as_deref() {
                 Some("center") => 1,
                 Some("justify") => 2,

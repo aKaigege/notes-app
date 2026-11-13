@@ -146,7 +146,7 @@ private final class NativeTeleprompterController: NSObject {
         return max(1, right.minX - left.maxX)
     }
 
-    func show(title: String, text: String, screenName: String, fontSize: CGFloat, lineHeight: CGFloat, windowScale: CGFloat, alignment: Int32, speed: CGFloat, voiceFollow: Bool, speechLocale: String, hoverPause: Bool, autoClose: Bool) {
+    func show(title: String, text: String, screenName: String, fontSize: CGFloat, lineHeight: CGFloat, windowScale: CGFloat, opacity: CGFloat, alignment: Int32, speed: CGFloat, voiceFollow: Bool, speechLocale: String, hoverPause: Bool, autoClose: Bool) {
         closeImmediately()
         self.speed = speed
         self.voiceFollow = voiceFollow
@@ -195,7 +195,7 @@ private final class NativeTeleprompterController: NSObject {
         island.owner = self
         island.wantsLayer = true
         if let layer = island.layer {
-            layer.backgroundColor = NSColor.black.cgColor
+            layer.backgroundColor = NSColor.black.withAlphaComponent(min(max(opacity, 0.55), 1)).cgColor
             layer.cornerRadius = 9
             layer.maskedCorners = CACornerMask(arrayLiteral: .layerMinXMinYCorner, .layerMaxXMinYCorner)
             layer.masksToBounds = true
@@ -784,6 +784,7 @@ public func notesShowNativeTeleprompter(
     _ fontSize: Double,
     _ lineHeight: Double,
     _ windowScale: Double,
+    _ opacity: Double,
     _ alignment: Int32,
     _ speed: Double,
     _ voiceFollow: Int32,
@@ -804,6 +805,7 @@ public func notesShowNativeTeleprompter(
             fontSize: fontSize,
             lineHeight: lineHeight,
             windowScale: windowScale,
+            opacity: opacity,
             alignment: alignment,
             speed: speed,
             voiceFollow: voiceFollow != 0,

@@ -61,6 +61,7 @@ impl Database {
     pub fn open(path: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         let connection = Connection::open(path)?;
         connection.execute_batch(include_str!("../migrations/001_notes.sql"))?;
+        connection.execute_batch(include_str!("../migrations/002_note_order.sql"))?;
         Ok(Self(Mutex::new(connection)))
     }
 }
@@ -121,6 +122,7 @@ fn query_notes(conn: &Connection, q: &ListQuery) -> Result<Vec<Note>, String> {
     let order = match q.sort.as_deref() {
         Some("created") => "created_at DESC",
         Some("title") => "title COLLATE NOCASE ASC",
+        Some("manual") => "COALESCE((SELECT position FROM note_order WHERE note_id=notes.id), 2147483647) ASC, updated_at DESC",
         _ => "updated_at DESC",
     };
     let sql = format!(
@@ -154,6 +156,20 @@ pub fn bootstrap(db: State<Database>) -> Result<Bootstrap, String> {
 pub fn list_notes(query: ListQuery, db: State<Database>) -> Result<Vec<Note>, String> {
     let c = db.0.lock().map_err(|e| e.to_string())?;
     query_notes(&c, &query)
+}
+
+#[tauri::command]
+pub fn reorder_notes(folder_id: String, note_ids: Vec<String>, db: State<Database>) -> Result<(), String> {
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    transaction.execute("DELETE FROM note_order WHERE folder_id=?1", [&folder_id]).map_err(|e| e.to_string())?;
+    for (position, note_id) in note_ids.iter().enumerate() {
+        transaction.execute(
+            "INSERT INTO note_order(note_id,folder_id,position) SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM notes WHERE id=?1 AND folder_id=?2 AND deleted_at IS NULL)",
+            params![note_id, folder_id, position as i64],
+        ).map_err(|e| e.to_string())?;
+    }
+    transaction.commit().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

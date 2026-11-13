@@ -8,6 +8,18 @@ export type AppLanguage = "system" | "zh-CN" | "zh-TW" | "ja" | "en";
 export type PrompterScrollMode = "fixed" | "voice";
 export type SpeechLanguage = "app" | "zh-CN" | "zh-TW" | "ja" | "en";
 
+const stickyColors: StickyColor[] = ["yellow", "blue", "green", "pink", "purple", "gray"];
+export const readSavedStickyNoteColor = (noteId: string): StickyColor | null => {
+  const saved = localStorage.getItem(`sticky.color.${noteId}`) as StickyColor | null;
+  return saved && stickyColors.includes(saved) ? saved : null;
+};
+export const readStickyNoteColor = (noteId: string, fallback: StickyColor): StickyColor => {
+  return readSavedStickyNoteColor(noteId) ?? fallback;
+};
+export const saveStickyNoteColor = (noteId: string, color: StickyColor) => {
+  localStorage.setItem(`sticky.color.${noteId}`, color);
+};
+
 type UI = {
   theme: Theme;
   language: AppLanguage;
@@ -16,10 +28,13 @@ type UI = {
   listWidth: number;
   fontSize: number;
   lineHeight: number;
+  noteOpacity: number;
   stickyColor: StickyColor;
+  stickyOpacity: number;
   prompterFontSize: number;
   prompterLineHeight: number;
   prompterWindowScale: number;
+  prompterOpacity: number;
   prompterAlignment: PrompterAlignment;
   prompterSpeed: number;
   prompterScrollMode: PrompterScrollMode;
@@ -33,10 +48,13 @@ type UI = {
   setListWidth: (value: number) => void;
   setFontSize: (value: number) => void;
   setLineHeight: (value: number) => void;
+  setNoteOpacity: (value: number) => void;
   setStickyColor: (value: StickyColor) => void;
+  setStickyOpacity: (value: number) => void;
   setPrompterFontSize: (value: number) => void;
   setPrompterLineHeight: (value: number) => void;
   setPrompterWindowScale: (value: number) => void;
+  setPrompterOpacity: (value: number) => void;
   setPrompterAlignment: (value: PrompterAlignment) => void;
   setPrompterSpeed: (value: number) => void;
   setPrompterScrollMode: (value: PrompterScrollMode) => void;
@@ -61,10 +79,13 @@ const defaults = {
   motion: "system" as MotionPreference,
   fontSize: 17,
   lineHeight: 1.55,
+  noteOpacity: 1,
   stickyColor: "yellow" as StickyColor,
+  stickyOpacity: 1,
   prompterFontSize: 25,
   prompterLineHeight: 1.3,
   prompterWindowScale: 1,
+  prompterOpacity: 0.86,
   prompterAlignment: "left" as PrompterAlignment,
   prompterSpeed: 32,
   prompterScrollMode: "fixed" as PrompterScrollMode,
@@ -72,6 +93,20 @@ const defaults = {
   prompterHoverPause: true,
   prompterAutoClose: true,
 };
+
+/** Read on each launch so an already-open Tauri window cannot use stale settings. */
+export const readPrompterPreferences = () => ({
+  fontSize: number("prompterFontSize", defaults.prompterFontSize),
+  lineHeight: number("prompterLineHeight", defaults.prompterLineHeight),
+  windowScale: number("prompterWindowScale", defaults.prompterWindowScale),
+  opacity: number("prompterOpacity", defaults.prompterOpacity),
+  alignment: (read("prompterAlignment") as PrompterAlignment) || defaults.prompterAlignment,
+  speed: number("prompterSpeed", defaults.prompterSpeed),
+  scrollMode: (read("prompterScrollMode") as PrompterScrollMode) || defaults.prompterScrollMode,
+  speechLanguage: (read("prompterSpeechLanguage") as SpeechLanguage) || defaults.prompterSpeechLanguage,
+  hoverPause: boolean("prompterHoverPause", defaults.prompterHoverPause),
+  autoClose: boolean("prompterAutoClose", defaults.prompterAutoClose),
+});
 
 export const useUIStore = create<UI>((set) => ({
   theme: (read("theme") as Theme) || defaults.theme,
@@ -81,10 +116,13 @@ export const useUIStore = create<UI>((set) => ({
   listWidth: 320,
   fontSize: number("fontSize", defaults.fontSize),
   lineHeight: number("lineHeight", defaults.lineHeight),
+  noteOpacity: number("noteOpacity", defaults.noteOpacity),
   stickyColor: (read("stickyColor") as StickyColor) || defaults.stickyColor,
+  stickyOpacity: number("stickyOpacity", defaults.stickyOpacity),
   prompterFontSize: number("prompterFontSize", defaults.prompterFontSize),
   prompterLineHeight: number("prompterLineHeight", defaults.prompterLineHeight),
   prompterWindowScale: number("prompterWindowScale", defaults.prompterWindowScale),
+  prompterOpacity: number("prompterOpacity", defaults.prompterOpacity),
   prompterAlignment: (read("prompterAlignment") as PrompterAlignment) || defaults.prompterAlignment,
   prompterSpeed: number("prompterSpeed", defaults.prompterSpeed),
   prompterScrollMode: (read("prompterScrollMode") as PrompterScrollMode) || defaults.prompterScrollMode,
@@ -98,10 +136,13 @@ export const useUIStore = create<UI>((set) => ({
   setListWidth: (listWidth) => set({ listWidth }),
   setFontSize: (fontSize) => { save("fontSize", fontSize); set({ fontSize }); },
   setLineHeight: (lineHeight) => { save("lineHeight", lineHeight); set({ lineHeight }); },
+  setNoteOpacity: (noteOpacity) => { save("noteOpacity", noteOpacity); set({ noteOpacity }); },
   setStickyColor: (stickyColor) => { save("stickyColor", stickyColor); set({ stickyColor }); },
+  setStickyOpacity: (stickyOpacity) => { save("stickyOpacity", stickyOpacity); set({ stickyOpacity }); },
   setPrompterFontSize: (prompterFontSize) => { save("prompterFontSize", prompterFontSize); set({ prompterFontSize }); },
   setPrompterLineHeight: (prompterLineHeight) => { save("prompterLineHeight", prompterLineHeight); set({ prompterLineHeight }); },
   setPrompterWindowScale: (prompterWindowScale) => { save("prompterWindowScale", prompterWindowScale); set({ prompterWindowScale }); },
+  setPrompterOpacity: (prompterOpacity) => { save("prompterOpacity", prompterOpacity); set({ prompterOpacity }); },
   setPrompterAlignment: (prompterAlignment) => { save("prompterAlignment", prompterAlignment); set({ prompterAlignment }); },
   setPrompterSpeed: (prompterSpeed) => { save("prompterSpeed", prompterSpeed); set({ prompterSpeed }); },
   setPrompterScrollMode: (prompterScrollMode) => { save("prompterScrollMode", prompterScrollMode); set({ prompterScrollMode }); },

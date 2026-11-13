@@ -1,7 +1,7 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #242421;
-  background: #fff;
+  background: transparent;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --accent: #d8a52e;
@@ -18,6 +18,11 @@
 body {
   margin: 0;
   overflow: hidden;
+}
+html,
+body,
+#root {
+  background: transparent;
 }
 button,
 input,
@@ -37,7 +42,7 @@ select {
 .app-shell {
   height: 100vh;
   display: grid;
-  background: var(--surface);
+  background: transparent;
   border-top: 1px solid var(--line);
 }
 .sidebar,
@@ -47,7 +52,11 @@ select {
   overflow: hidden;
 }
 .sidebar {
-  background: var(--sidebar);
+  background: color-mix(
+    in srgb,
+    var(--sidebar) var(--note-opacity-percent, 100%),
+    transparent
+  );
   display: flex;
   flex-direction: column;
   padding: 0 10px 12px;
@@ -62,7 +71,7 @@ select {
   justify-content: space-between;
 }
 .sidebar-title {
-  padding: 15px 15px 9px;
+  padding: 25px 15px 9px;
   font-size: 18px;
 }
 .icon,
@@ -139,7 +148,9 @@ svg {
   background: transparent;
   text-align: left;
 }
-.theme:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.theme:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
 .theme span {
   flex: 1;
 }
@@ -155,9 +166,21 @@ svg {
 }
 .resizer {
   cursor: col-resize;
-  background: var(--line);
+  background:
+    linear-gradient(var(--line), var(--line)),
+    color-mix(
+      in srgb,
+      var(--resizer-surface, var(--surface)) var(--note-opacity-percent, 100%),
+      transparent
+    );
   position: relative;
   width: 1px;
+}
+.sidebar + .resizer {
+  --resizer-surface: var(--sidebar);
+}
+.note-list + .resizer {
+  --resizer-surface: var(--list);
 }
 .resizer:after {
   content: "";
@@ -165,7 +188,11 @@ svg {
   inset: 0 -3px;
 }
 .note-list {
-  background: var(--list);
+  background: color-mix(
+    in srgb,
+    var(--list) var(--note-opacity-percent, 100%),
+    transparent
+  );
   display: flex;
   flex-direction: column;
 }
@@ -251,12 +278,28 @@ svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 7px;
 }
 .note-card strong {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.note-sticky-color {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sticky-indicator, #f4d64f);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+}
+.note-sticky-color[data-color="blue"] { --sticky-indicator: #8cc8ee; }
+.note-sticky-color[data-color="green"] { --sticky-indicator: #a8d68d; }
+.note-sticky-color[data-color="pink"] { --sticky-indicator: #efa8ba; }
+.note-sticky-color[data-color="purple"] { --sticky-indicator: #c0a5df; }
+.note-sticky-color[data-color="gray"] { --sticky-indicator: #c8c8c5; }
 .note-card p {
   margin: 5px 0;
   font-size: 13px;
@@ -276,7 +319,11 @@ svg {
 .editor-pane {
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: color-mix(
+    in srgb,
+    var(--surface) var(--note-opacity-percent, 100%),
+    transparent
+  );
 }
 .editor-header {
   height: 49px;
@@ -317,6 +364,38 @@ svg {
 .editor-actions button:hover {
   background: var(--hover);
 }
+.note-sticky-color-control { position: relative; }
+.note-sticky-color-control > button { gap: 3px; }
+.note-sticky-color-control > button .note-sticky-color { width: 8px; height: 8px; }
+.note-sticky-palette {
+  position: absolute;
+  z-index: 30;
+  top: 34px;
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 24px);
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .2);
+}
+.note-sticky-palette button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sticky-swatch, #f4d64f);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .13);
+}
+.note-sticky-palette button.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-sticky-palette button[data-color="blue"] { --sticky-swatch: #8cc8ee; }
+.note-sticky-palette button[data-color="green"] { --sticky-swatch: #a8d68d; }
+.note-sticky-palette button[data-color="pink"] { --sticky-swatch: #efa8ba; }
+.note-sticky-palette button[data-color="purple"] { --sticky-swatch: #c0a5df; }
+.note-sticky-palette button[data-color="gray"] { --sticky-swatch: #c8c8c5; }
 .save {
   display: flex;
   align-items: center;
@@ -394,6 +473,7 @@ svg {
 }
 .empty,
 .editor-empty {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -641,20 +721,22 @@ select,
 .note-context .danger {
   color: #d34b43;
 }
-.traffic-space,
-.list-drag-region {
+.window-drag-region {
   -webkit-user-select: none;
   user-select: none;
-  app-region: drag;
+  -webkit-app-region: drag;
 }
 .note-list header {
   position: relative;
 }
-.list-drag-region {
+.window-drag-region button,
+.window-drag-region input,
+.window-drag-region select {
+  -webkit-app-region: no-drag;
+}
+.editor-empty-drag {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 38px;
+  inset: 0 0 auto;
+  height: 49px;
   cursor: default;
 }

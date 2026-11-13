@@ -18,7 +18,7 @@ import {
 import { tauriNoteRepository as repo } from "./repositories/noteRepository";
 import { NoteService } from "./services/noteService";
 import type { Folder, Note, NoteQuery } from "./types/notes";
-import { useUIStore } from "./stores/uiStore";
+import { readPrompterPreferences, readSavedStickyNoteColor, useUIStore } from "./stores/uiStore";
 import { NoteEditor } from "./features/editor/NoteEditor";
 import { AppearancePanel } from "./features/settings/AppearancePanel";
 import {
@@ -28,6 +28,7 @@ import {
 import { NoteContextMenu } from "./components/NoteContextMenu";
 import { DeleteNoteDialog } from "./components/DeleteNoteDialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import "./App.css";
 import { useI18n } from "./i18n";
 
@@ -103,7 +104,8 @@ function App() {
       y: number;
     } | null>(null),
     [deleteNote, setDeleteNote] = useState<Note | null>(null),
-    [deleteBusy, setDeleteBusy] = useState(false);
+    [deleteBusy, setDeleteBusy] = useState(false),
+    [, setStickyColorRevision] = useState(0);
   const {
     theme,
     sidebarWidth,
@@ -111,15 +113,7 @@ function App() {
     setSidebarWidth,
     setListWidth,
     motion,
-    prompterFontSize,
-    prompterLineHeight,
-    prompterWindowScale,
-    prompterAlignment,
-    prompterSpeed,
-    prompterScrollMode,
-    prompterSpeechLanguage,
-    prompterHoverPause,
-    prompterAutoClose,
+    noteOpacity,
   } = useUIStore();
   const current = notes.find((n) => n.id === selected) || null;
   const query = useMemo(
@@ -154,6 +148,23 @@ function App() {
       setSelected(null);
     }
   }, [query, load, loading]);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    void listen<{ folderId: string }>("notes:reordered", ({ payload }) => {
+      if (payload.folderId === folder) {
+        setSort("manual");
+        void load({ ...query, sort: "manual" });
+      }
+    }).then((unlisten) => { stop = unlisten; });
+    return () => stop?.();
+  }, [folder, load, query]);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    void listen("sticky:color-changed", () => {
+      setStickyColorRevision((value) => value + 1);
+    }).then((unlisten) => { stop = unlisten; });
+    return () => stop?.();
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
@@ -289,7 +300,7 @@ function App() {
   const openFolderAsStickies = async (folderId: string) => {
     try {
       const folderNotes = await repo.list({ folderId, trash: false, sort: "updated" });
-      for (const note of folderNotes) await repo.openSticky(note.id);
+      await repo.openStickyGroup(folderId, folderNotes.map((note) => note.id));
       setFolderMenu(null);
     } catch (e) {
       setError(errorText(e));
@@ -316,8 +327,9 @@ function App() {
       el.onpointermove = null;
     };
   };
-  const startWindowDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+  const startWindowDrag = (e: React.MouseEvent<HTMLElement>) => {
     if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button, input, select, textarea, a, [contenteditable='true']")) return;
     e.preventDefault();
     const appWindow = getCurrentWindow();
     void (
@@ -328,12 +340,15 @@ function App() {
     <main
       className="app-shell"
       onContextMenu={(e) => e.preventDefault()}
-      style={{
-        gridTemplateColumns: `${sidebarWidth}px 1px ${listWidth}px 1px minmax(400px,1fr)`,
-      }}
+      style={
+        {
+          gridTemplateColumns: `${sidebarWidth}px 1px ${listWidth}px 1px minmax(400px,1fr)`,
+          "--note-opacity-percent": `${Math.round(noteOpacity * 100)}%`,
+        } as React.CSSProperties
+      }
     >
       <aside className="sidebar" aria-label={t("folders")}>
-        <div className="sidebar-title">
+        <div className="sidebar-title window-drag-region" onMouseDown={startWindowDrag}>
           <strong>{t("notes")}</strong>
           <button
             className="icon"
@@ -438,8 +453,7 @@ function App() {
       </aside>
       <div className="resizer" onPointerDown={(e) => resize("side", e)} />
       <section className="note-list" aria-label={t("notes")}>
-        <header>
-          <div className="list-drag-region" onMouseDown={startWindowDrag} />
+        <header className="window-drag-region" onMouseDown={startWindowDrag}>
           <div className="list-heading">
             <div>
               <h1>
@@ -477,6 +491,7 @@ function App() {
               <option value="updated">{t("dateEdited")}</option>
               <option value="created">{t("dateCreated")}</option>
               <option value="title">{t("title")}</option>
+              <option value="manual">{t("customOrder")}</option>
             </select>
             <ChevronDown />
           </label>
@@ -543,6 +558,7 @@ function App() {
               >
                 <div>
                   <strong>{n.title || t("untitled")}</strong>
+                  {readSavedStickyNoteColor(n.id) && <span className="note-sticky-color" data-color={readSavedStickyNoteColor(n.id)} title="Sticky color" />}
                   {n.isPinned && <Pin />}
                 </div>
                 <p>{n.plainText?.split("\n")[1] || t("noText")}</p>
@@ -574,24 +590,26 @@ function App() {
             onTrash={() => mutate(() => repo.moveToTrash(current.id))}
             onRestore={() => mutate(() => repo.restore(current.id))}
             onDelete={() => setDeleteNote(current)}
-            onTeleprompter={() =>
+            onTeleprompter={() => {
+              const settings = readPrompterPreferences();
               void repo.openTeleprompter(current.id, {
-                fontSize: prompterFontSize,
-                lineHeight: prompterLineHeight,
-                windowScale: prompterWindowScale,
-                alignment: prompterAlignment,
-                speed: prompterSpeed,
-                voiceFollow: prompterScrollMode === "voice",
-                speechLocale: prompterSpeechLanguage === "app" ? locale : prompterSpeechLanguage,
-                hoverPause: prompterHoverPause,
-                autoClose: prompterAutoClose,
-              }).catch((reason) =>
-                setError(errorText(reason)),
-              )
-            }
+                fontSize: settings.fontSize,
+                lineHeight: settings.lineHeight,
+                windowScale: settings.windowScale,
+                opacity: settings.opacity,
+                alignment: settings.alignment,
+                speed: settings.speed,
+                voiceFollow: settings.scrollMode === "voice",
+                speechLocale: settings.speechLanguage === "app" ? locale : settings.speechLanguage,
+                hoverPause: settings.hoverPause,
+                autoClose: settings.autoClose,
+              }).catch((reason) => setError(errorText(reason)));
+            }}
+            onWindowDrag={startWindowDrag}
           />
         ) : (
           <div className="editor-empty">
+            <div className="editor-empty-drag window-drag-region" onMouseDown={startWindowDrag} />
             <FileText />
             <h2>{notes.length ? t("selectNote") : t("notesLive")}</h2>
             <p>

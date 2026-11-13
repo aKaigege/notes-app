@@ -2,8 +2,21 @@ use objc2::runtime::{AnyObject, Imp, Sel};
 use objc2::{ClassType, MainThreadMarker, sel};
 use objc2_app_kit::{
     NSColor, NSDraggingSession, NSEvent, NSScreen, NSStatusWindowLevel, NSView, NSWindow,
+    NSWindowOrderingMode,
 };
 use std::sync::{Mutex, OnceLock};
+
+pub unsafe fn attach_child_window(parent: usize, child: usize) {
+    let parent = unsafe { &*(parent as *const NSWindow) };
+    let child = unsafe { &*(child as *const NSWindow) };
+    unsafe { parent.addChildWindow_ordered(child, NSWindowOrderingMode::Above) };
+}
+
+pub unsafe fn detach_child_window(parent: usize, child: usize) {
+    let parent = unsafe { &*(parent as *const NSWindow) };
+    let child = unsafe { &*(child as *const NSWindow) };
+    parent.removeChildWindow(child);
+}
 
 type BeginDraggingSession = unsafe extern "C-unwind" fn(
     *mut AnyObject,

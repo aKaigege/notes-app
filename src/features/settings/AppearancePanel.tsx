@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { emit } from "@tauri-apps/api/event";
 import { RotateCcw, X } from "lucide-react";
 import { useUIStore, type PrompterAlignment, type StickyColor } from "../../stores/uiStore";
 import { useI18n } from "../../i18n";
@@ -10,6 +11,12 @@ const closest = (value: number, choices: Choice[]) => choices.reduce((best, item
 function ThreeChoices({ value, choices, onChange, label }: { value: number; choices: Choice[]; onChange: (value: number) => void; label: string }) {
   const selected = closest(value, choices);
   return <div className="three-choices" role="group" aria-label={label}>{choices.map((choice) => <button type="button" key={choice.value} className={choice.value === selected ? "selected" : ""} onClick={() => onChange(choice.value)} aria-pressed={choice.value === selected}>{choice.label}</button>)}</div>;
+}
+function OpacitySlider({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
+  return <div className="opacity-control">
+    <input type="range" min="0.5" max="1" step="0.01" value={value} onChange={(event) => onChange(Number(event.target.value))} aria-label={label} />
+    <output>{Math.round(value * 100)}%</output>
+  </div>;
 }
 function AlignmentChoices({ value, onChange, labels }: { value: PrompterAlignment; onChange: (value: PrompterAlignment) => void; labels: Record<PrompterAlignment, string> }) {
   return <div className="three-choices" role="group">{(["left", "center", "justify"] as const).map((item) => <button type="button" key={item} className={item === value ? "selected" : ""} onClick={() => onChange(item)} aria-pressed={item === value}>{labels[item]}</button>)}</div>;
@@ -70,11 +77,19 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
           <fieldset><legend>{t("notesStickies")}</legend>
             <label><span>{t("textSize")}</span><ThreeChoices label={t("textSize")} value={settings.fontSize} choices={textSizes} onChange={settings.setFontSize} /></label>
             <label><span>{t("lineHeight")}</span><ThreeChoices label={t("lineHeight")} value={settings.lineHeight} choices={noteLines} onChange={settings.setLineHeight} /></label>
-            <div className="appearance-row"><span>{t("stickyColor")}</span><div className="color-options">{colors.map((color) => <button key={color} className={color === settings.stickyColor ? "selected" : ""} data-color={color} onClick={() => settings.setStickyColor(color)} aria-label={color} />)}</div></div>
+            <label><span>{t("noteOpacity")}</span><OpacitySlider label={t("noteOpacity")} value={settings.noteOpacity} onChange={settings.setNoteOpacity} /></label>
+            <div className="appearance-row"><span>{t("stickyColor")}</span><div className="color-options">{colors.map((color) => <button key={color} className={color === settings.stickyColor ? "selected" : ""} data-color={color} onClick={() => {
+              settings.setStickyColor(color);
+              void emit("appearance:sticky-color", color);
+            }} aria-label={color} aria-pressed={color === settings.stickyColor} title={color} />)}</div></div>
+            <label><span>{t("stickyOpacity")}</span><OpacitySlider label={t("stickyOpacity")} value={settings.stickyOpacity} onChange={(value) => {
+              settings.setStickyOpacity(value);
+              void emit("appearance:sticky-opacity", value);
+            }} /></label>
           </fieldset>
 
           <fieldset><legend>{t("teleprompter")}</legend>
-            <div className="speed-preview" ref={preview} onMouseEnter={() => { hovered.current = true; }} onMouseLeave={() => { hovered.current = false; }}>
+            <div className="speed-preview" ref={preview} style={{ background: `rgba(5, 5, 6, ${settings.prompterOpacity})` }} onMouseEnter={() => { hovered.current = true; }} onMouseLeave={() => { hovered.current = false; }}>
               <div style={{ fontSize: settings.prompterFontSize, lineHeight: settings.prompterLineHeight, textAlign: settings.prompterAlignment, textAlignLast: "left" }}>
                 <p>Keep your eyes near the camera.</p><p>The preview uses the real scrolling speed.</p><p>Hover here to pause playback.</p>
                 <p>Keep your eyes near the camera.</p><p>The preview uses the real scrolling speed.</p><p>Hover here to pause playback.</p>
@@ -83,6 +98,7 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
             <label><span>{t("textSize")}</span><ThreeChoices label={t("textSize")} value={settings.prompterFontSize} choices={prompterSizes} onChange={settings.setPrompterFontSize} /></label>
             <label><span>{t("lineHeight")}</span><ThreeChoices label={t("lineHeight")} value={settings.prompterLineHeight} choices={prompterLines} onChange={settings.setPrompterLineHeight} /></label>
             <label><span>{t("windowSize")}</span><ThreeChoices label={t("windowSize")} value={settings.prompterWindowScale} choices={prompterWindows} onChange={settings.setPrompterWindowScale} /></label>
+            <label><span>{t("opacity")}</span><OpacitySlider label={t("opacity")} value={settings.prompterOpacity} onChange={settings.setPrompterOpacity} /></label>
             <label><span>{t("textAlignment")}</span><AlignmentChoices value={settings.prompterAlignment} onChange={settings.setPrompterAlignment} labels={{left:t("left"),center:t("center"),justify:t("justified")}} /></label>
             <label><span>{t("scrollMode")}</span><select value={isMac ? settings.prompterScrollMode : "fixed"} onChange={(event) => settings.setPrompterScrollMode(event.target.value as typeof settings.prompterScrollMode)}><option value="fixed">{t("fixedSpeed")}</option>{isMac && <option value="voice">{t("voiceFollow")}</option>}</select></label>
             {isMac && settings.prompterScrollMode === "voice" && <label><span>{t("speechLanguage")}</span><select value={settings.prompterSpeechLanguage} onChange={(event) => settings.setPrompterSpeechLanguage(event.target.value as typeof settings.prompterSpeechLanguage)}><option value="app">{t("followAppLanguage")}</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="ja">日本語</option><option value="en">English</option></select></label>}
@@ -91,7 +107,11 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
             <label className="switch-row"><span>{t("closeFinished")}</span><input type="checkbox" checked={settings.prompterAutoClose} onChange={(event) => settings.setPrompterAutoClose(event.target.checked)} /></label>
           </fieldset>
         </div>
-        <footer><button onClick={settings.resetAppearance}><RotateCcw /> {t("restoreDefaults")}</button><button className="done" onClick={onClose}>{t("done")}</button></footer>
+        <footer><button onClick={() => {
+          settings.resetAppearance();
+          void emit("appearance:sticky-opacity", 1);
+          void emit("appearance:sticky-color", "yellow");
+        }}><RotateCcw /> {t("restoreDefaults")}</button><button className="done" onClick={onClose}>{t("done")}</button></footer>
       </section>
     </div>
   );

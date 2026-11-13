@@ -8,6 +8,7 @@ unsafe extern "C" {
         font_size: f64,
         line_height: f64,
         window_scale: f64,
+        opacity: f64,
         alignment: i32,
         speed: f64,
         voice_follow: i32,
@@ -24,6 +25,7 @@ pub fn show(
     font_size: f64,
     line_height: f64,
     window_scale: f64,
+    opacity: f64,
     alignment: i32,
     speed: f64,
     voice_follow: bool,
@@ -34,7 +36,8 @@ pub fn show(
     let title = CString::new(title).map_err(|_| "Note title contains a null byte")?;
     let text = CString::new(text).map_err(|_| "Note text contains a null byte")?;
     let screen_name = CString::new(screen_name).map_err(|_| "Screen name contains a null byte")?;
-    let speech_locale = CString::new(speech_locale).map_err(|_| "Speech locale contains a null byte")?;
+    let speech_locale =
+        CString::new(speech_locale).map_err(|_| "Speech locale contains a null byte")?;
     unsafe {
         Ok(notes_show_native_teleprompter(
             title.as_ptr(),
@@ -43,6 +46,7 @@ pub fn show(
             font_size,
             line_height,
             window_scale,
+            opacity,
             alignment,
             speed,
             i32::from(voice_follow),

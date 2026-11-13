@@ -3,6 +3,12 @@
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
     sans-serif;
 }
+html,
+body,
+#root {
+  margin: 0;
+  background: transparent;
+}
 .sticky-shell {
   --sticky-bg-1: #fff5a9;
   --sticky-bg-2: #f6dc65;
@@ -10,7 +16,11 @@
   --sticky-ink: #3e3518;
   height: 100vh;
   overflow: hidden;
-  background: linear-gradient(145deg, var(--sticky-bg-1), var(--sticky-bg-2));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--sticky-bg-1) var(--sticky-opacity-percent, 100%), transparent),
+    color-mix(in srgb, var(--sticky-bg-2) var(--sticky-opacity-percent, 100%), transparent)
+  );
   color: var(--sticky-ink);
   box-shadow: inset 0 0 0 1px #64501835;
 }
@@ -50,7 +60,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 6px 0 10px;
-  background: var(--sticky-bar);
+  background: color-mix(in srgb, var(--sticky-bar) var(--sticky-opacity-percent, 100%), transparent);
   border-bottom: 1px solid #5746152e;
   user-select: none;
   cursor: grab;
