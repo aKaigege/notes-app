@@ -50,7 +50,7 @@ function GroupStickyCard({ note, mini, color, onMini, onColor, onClose, onSaved 
   return <Reorder.Item as="article" value={note} dragListener={false} dragControls={dragControls} layout="position" transition={{ type: "spring", stiffness: 430, damping: 38 }} className={`group-sticky-card ${mini ? "mini" : ""}`} data-color={color} style={{
     "--group-sticky-opacity": `${Math.round(settings.stickyOpacity * 100)}%`,
     "--group-sticky-line-height": settings.lineHeight,
-    "--group-sticky-font-size": `${Math.max(14, settings.fontSize - 1)}px`,
+    "--group-sticky-font-size": `${settings.fontSize}px`,
   } as React.CSSProperties}>
     <header onPointerDown={(event) => { if (!(event.target as HTMLElement).closest("button")) dragControls.start(event); }}>
       <GripVertical /><strong>{note.title || "Untitled"}</strong>

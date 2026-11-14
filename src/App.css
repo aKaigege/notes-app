@@ -208,6 +208,20 @@ svg {
   font-size: 12px;
   color: var(--muted);
 }
+.list-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.select-notes {
+  border: 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+}
+.select-notes:hover { background: var(--hover); }
 .primary-icon {
   background: var(--accent);
   color: #fff;
@@ -254,6 +268,37 @@ svg {
 .sort svg {
   width: 12px;
 }
+.bulk-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.bulk-toolbar > span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.bulk-toolbar button,
+.bulk-toolbar label {
+  min-height: 27px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: var(--surface);
+  font-size: 11px;
+}
+.bulk-toolbar button:hover:not(:disabled) { background: var(--hover); }
+.bulk-toolbar button:disabled { opacity: .42; }
+.bulk-toolbar button.danger { color: #d34b43; }
+.bulk-toolbar svg { width: 13px; height: 13px; }
+.bulk-toolbar select { max-width: 105px; border: 0; background: transparent; }
 .cards {
   overflow: auto;
   padding: 8px;
@@ -274,6 +319,17 @@ svg {
   background: var(--accent);
   color: #fff;
 }
+.note-card.bulk-selected {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.bulk-check {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+}
+.bulk-selected .bulk-check { color: var(--accent); }
+.bulk-check svg { width: 18px; height: 18px; }
 .note-card > div {
   display: flex;
   align-items: center;

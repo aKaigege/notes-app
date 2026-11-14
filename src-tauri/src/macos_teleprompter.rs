@@ -15,7 +15,9 @@ unsafe extern "C" {
         speech_locale: *const c_char,
         hover_pause: i32,
         auto_close: i32,
+        capture_protected: i32,
     ) -> i32;
+    fn notes_set_native_teleprompter_capture_protected(protected: i32);
 }
 
 pub fn show(
@@ -32,6 +34,7 @@ pub fn show(
     speech_locale: &str,
     hover_pause: bool,
     auto_close: bool,
+    capture_protected: bool,
 ) -> Result<bool, String> {
     let title = CString::new(title).map_err(|_| "Note title contains a null byte")?;
     let text = CString::new(text).map_err(|_| "Note text contains a null byte")?;
@@ -53,6 +56,11 @@ pub fn show(
             speech_locale.as_ptr(),
             i32::from(hover_pause),
             i32::from(auto_close),
+            i32::from(capture_protected),
         ) != 0)
     }
+}
+
+pub fn set_content_protected(protected: bool) {
+    unsafe { notes_set_native_teleprompter_capture_protected(i32::from(protected)) }
 }

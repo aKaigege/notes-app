@@ -196,7 +196,7 @@ function StickyEditor({
       style={
         {
           "--sticky-line-height": settings.lineHeight,
-          "--sticky-font-size": `${Math.max(14, settings.fontSize - 1)}px`,
+          "--sticky-font-size": `${settings.fontSize}px`,
           "--sticky-opacity-percent": `${Math.round(settings.stickyOpacity * 100)}%`,
         } as React.CSSProperties
       }

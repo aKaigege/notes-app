@@ -2,13 +2,14 @@ import type { Note } from "../types/notes";
 import { useI18n } from "../i18n";
 type Props = {
   note: Note | null;
+  count?: number;
   busy: boolean;
   onClose: () => void;
   onConfirm: () => void;
 };
-export function DeleteNoteDialog({ note, busy, onClose, onConfirm }: Props) {
+export function DeleteNoteDialog({ note, count = 0, busy, onClose, onConfirm }: Props) {
   const { t } = useI18n();
-  if (!note) return null;
+  if (!note && count === 0) return null;
   return (
     <div
       className="dialog-backdrop"
@@ -24,10 +25,12 @@ export function DeleteNoteDialog({ note, busy, onClose, onConfirm }: Props) {
         aria-labelledby="delete-note-title"
       >
         <h2 id="delete-note-title">
-          {t("deleteNoteTitle", { name: note.title || t("untitled") })}
+          {count > 0
+            ? t("deleteNotesTitle", { count })
+            : t("deleteNoteTitle", { name: note!.title || t("untitled") })}
         </h2>
         <p>
-          {t("deleteNoteMessage")}
+          {count > 0 ? t("deleteNotesMessage") : t("deleteNoteMessage")}
         </p>
         <div className="dialog-actions">
           <button disabled={busy} onClick={onClose}>

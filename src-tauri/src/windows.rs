@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
@@ -13,6 +14,45 @@ const STICKY_GROUP_WIDTH: f64 = 284.0;
 const STICKY_GAP: f64 = 12.0;
 const PROMPTER_WIDTH: f64 = 360.0;
 const PROMPTER_HEIGHT: f64 = 240.0;
+static MAIN_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(false);
+static STICKY_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(true);
+static PROMPTER_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(true);
+
+#[tauri::command]
+pub fn set_capture_protection(
+    target: String,
+    protected: bool,
+    app: AppHandle,
+) -> Result<(), String> {
+    match target.as_str() {
+        "main" => {
+            MAIN_CAPTURE_PROTECTED.store(protected, Ordering::Relaxed);
+        }
+        "sticky" => {
+            STICKY_CAPTURE_PROTECTED.store(protected, Ordering::Relaxed);
+        }
+        "prompter" => {
+            PROMPTER_CAPTURE_PROTECTED.store(protected, Ordering::Relaxed);
+        }
+        _ => return Err("Invalid capture-protection target".into()),
+    }
+    for (label, window) in app.webview_windows() {
+        let matches = match target.as_str() {
+            "main" => label == "main",
+            "sticky" => label.starts_with("sticky-"),
+            "prompter" => label.starts_with("teleprompter-"),
+            _ => false,
+        };
+        if matches {
+            window.set_content_protected(protected).map_err(|e| e.to_string())?;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if target == "prompter" {
+        crate::macos_teleprompter::set_content_protected(protected);
+    }
+    Ok(())
+}
 fn sticky_cursor_anchor(app: &AppHandle) -> Result<PhysicalPosition<i32>, String> {
     let cursor = app.cursor_position().map_err(|e| e.to_string())?;
     sticky_anchor_for_cursor(app, cursor)
@@ -122,6 +162,7 @@ pub fn open_sticky_group(
         .position(x, y)
         .decorations(false)
         .transparent(true)
+        .content_protected(STICKY_CAPTURE_PROTECTED.load(Ordering::Relaxed))
         .always_on_top(true)
         .resizable(false)
         .shadow(true)
@@ -356,6 +397,7 @@ fn open_sticky_at_position(
     .position(x, y)
     .decorations(false)
     .transparent(true)
+    .content_protected(STICKY_CAPTURE_PROTECTED.load(Ordering::Relaxed))
     .always_on_top(true)
     .resizable(true)
     .shadow(true)
@@ -402,6 +444,7 @@ pub fn prepare_sticky(note_id: String, app: AppHandle) -> Result<(), String> {
     .min_inner_size(220.0, 140.0)
     .decorations(false)
     .transparent(true)
+    .content_protected(STICKY_CAPTURE_PROTECTED.load(Ordering::Relaxed))
     .always_on_top(true)
     .resizable(true)
     .shadow(true)
@@ -561,6 +604,7 @@ pub fn open_teleprompter(
             speech_locale.as_deref().unwrap_or("en"),
             hover_pause.unwrap_or(true),
             auto_close.unwrap_or(true),
+            PROMPTER_CAPTURE_PROTECTED.load(Ordering::Relaxed),
         )? {
             return Ok(());
         }
@@ -615,6 +659,7 @@ pub fn open_teleprompter(
     .min_inner_size(320.0, 160.0)
     .decorations(false)
     .transparent(true)
+    .content_protected(PROMPTER_CAPTURE_PROTECTED.load(Ordering::Relaxed))
     .always_on_top(true)
     .resizable(!has_notch)
     .shadow(false)

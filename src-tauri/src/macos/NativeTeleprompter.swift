@@ -146,7 +146,7 @@ private final class NativeTeleprompterController: NSObject {
         return max(1, right.minX - left.maxX)
     }
 
-    func show(title: String, text: String, screenName: String, fontSize: CGFloat, lineHeight: CGFloat, windowScale: CGFloat, opacity: CGFloat, alignment: Int32, speed: CGFloat, voiceFollow: Bool, speechLocale: String, hoverPause: Bool, autoClose: Bool) {
+    func show(title: String, text: String, screenName: String, fontSize: CGFloat, lineHeight: CGFloat, windowScale: CGFloat, opacity: CGFloat, alignment: Int32, speed: CGFloat, voiceFollow: Bool, speechLocale: String, hoverPause: Bool, autoClose: Bool, captureProtected: Bool) {
         closeImmediately()
         self.speed = speed
         self.voiceFollow = voiceFollow
@@ -176,6 +176,7 @@ private final class NativeTeleprompterController: NSObject {
         panel.isMovable = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.sharingType = captureProtected ? .none : .readOnly
 
         let content = NSView(frame: NSRect(origin: .zero, size: panelSize))
         content.wantsLayer = true
@@ -345,6 +346,10 @@ private final class NativeTeleprompterController: NSObject {
             self?.startScrolling()
             if voiceFollow { self?.requestAndStartVoiceFollowing(locale: speechLocale) }
         }
+    }
+
+    func setCaptureProtected(_ protected: Bool) {
+        panel?.sharingType = protected ? .none : .readOnly
     }
 
     private func startScrolling() {
@@ -790,7 +795,8 @@ public func notesShowNativeTeleprompter(
     _ voiceFollow: Int32,
     _ speechLocalePointer: UnsafePointer<CChar>,
     _ hoverPause: Int32,
-    _ autoClose: Int32
+    _ autoClose: Int32,
+    _ captureProtected: Int32
 ) -> Int32 {
     let title = String(cString: titlePointer)
     let text = String(cString: textPointer)
@@ -811,10 +817,17 @@ public func notesShowNativeTeleprompter(
             voiceFollow: voiceFollow != 0,
             speechLocale: speechLocale,
             hoverPause: hoverPause != 0,
-            autoClose: autoClose != 0
+            autoClose: autoClose != 0,
+            captureProtected: captureProtected != 0
         )
         opened = 1
     }
     if Thread.isMainThread { open() } else { DispatchQueue.main.sync(execute: open) }
     return opened
+}
+
+@_cdecl("notes_set_native_teleprompter_capture_protected")
+public func notesSetNativeTeleprompterCaptureProtected(_ protected: Int32) {
+    let update = { NativeTeleprompterController.shared.setCaptureProtected(protected != 0) }
+    if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
 }

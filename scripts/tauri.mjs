@@ -6,10 +6,18 @@ import path from "node:path";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const forwarded = process.argv.slice(2);
-const isMacDev = process.platform === "darwin" && forwarded[0] === "dev";
+const isDev = forwarded[0] === "dev";
+const isMacDev = process.platform === "darwin" && isDev;
+const alreadyHasConfig = forwarded.some(
+  (argument) => argument === "--config" || argument.startsWith("--config="),
+);
 const alreadyHasRunner = forwarded.some(
   (argument) => argument === "--runner" || argument.startsWith("--runner="),
 );
+
+if (isDev && !alreadyHasConfig) {
+  forwarded.push("--config", path.join(projectRoot, "src-tauri", "tauri.dev.conf.json"));
+}
 
 if (isMacDev && !alreadyHasRunner) {
   forwarded.splice(1, 0, "--runner", path.join(projectRoot, "scripts", "macos-dev-runner.mjs"));

@@ -41,6 +41,9 @@ type UI = {
   prompterSpeechLanguage: SpeechLanguage;
   prompterHoverPause: boolean;
   prompterAutoClose: boolean;
+  protectMainCapture: boolean;
+  protectStickyCapture: boolean;
+  protectPrompterCapture: boolean;
   setTheme: (value: Theme) => void;
   setLanguage: (value: AppLanguage) => void;
   setMotion: (value: MotionPreference) => void;
@@ -61,6 +64,9 @@ type UI = {
   setPrompterSpeechLanguage: (value: SpeechLanguage) => void;
   setPrompterHoverPause: (value: boolean) => void;
   setPrompterAutoClose: (value: boolean) => void;
+  setProtectMainCapture: (value: boolean) => void;
+  setProtectStickyCapture: (value: boolean) => void;
+  setProtectPrompterCapture: (value: boolean) => void;
   resetAppearance: () => void;
 };
 
@@ -92,6 +98,9 @@ const defaults = {
   prompterSpeechLanguage: "app" as SpeechLanguage,
   prompterHoverPause: true,
   prompterAutoClose: true,
+  protectMainCapture: false,
+  protectStickyCapture: true,
+  protectPrompterCapture: true,
 };
 
 /** Read on each launch so an already-open Tauri window cannot use stale settings. */
@@ -129,6 +138,9 @@ export const useUIStore = create<UI>((set) => ({
   prompterSpeechLanguage: (read("prompterSpeechLanguage") as SpeechLanguage) || defaults.prompterSpeechLanguage,
   prompterHoverPause: boolean("prompterHoverPause", defaults.prompterHoverPause),
   prompterAutoClose: boolean("prompterAutoClose", defaults.prompterAutoClose),
+  protectMainCapture: boolean("protectMainCapture", defaults.protectMainCapture),
+  protectStickyCapture: boolean("protectStickyCapture", defaults.protectStickyCapture),
+  protectPrompterCapture: boolean("protectPrompterCapture", defaults.protectPrompterCapture),
   setTheme: (theme) => { save("theme", theme); set({ theme }); },
   setLanguage: (language) => { save("language", language); set({ language }); },
   setMotion: (motion) => { save("motion", motion); set({ motion }); },
@@ -149,6 +161,9 @@ export const useUIStore = create<UI>((set) => ({
   setPrompterSpeechLanguage: (prompterSpeechLanguage) => { save("prompterSpeechLanguage", prompterSpeechLanguage); set({ prompterSpeechLanguage }); },
   setPrompterHoverPause: (prompterHoverPause) => { save("prompterHoverPause", prompterHoverPause); set({ prompterHoverPause }); },
   setPrompterAutoClose: (prompterAutoClose) => { save("prompterAutoClose", prompterAutoClose); set({ prompterAutoClose }); },
+  setProtectMainCapture: (protectMainCapture) => { save("protectMainCapture", protectMainCapture); set({ protectMainCapture }); },
+  setProtectStickyCapture: (protectStickyCapture) => { save("protectStickyCapture", protectStickyCapture); set({ protectStickyCapture }); },
+  setProtectPrompterCapture: (protectPrompterCapture) => { save("protectPrompterCapture", protectPrompterCapture); set({ protectPrompterCapture }); },
   resetAppearance: () => {
     Object.entries(defaults).forEach(([key, value]) => save(key, value));
     set(defaults);

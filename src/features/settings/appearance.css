@@ -23,3 +23,4 @@
 .appearance-panel > footer { display: flex; justify-content: space-between; padding: 12px 14px; border-top: 1px solid var(--line); }.appearance-panel footer button { min-height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 8px; }.appearance-panel footer svg { width: 14px; }.appearance-panel footer .done { padding: 0 17px; color: #2b2103; background: #f4c542; font-weight: 650; }
 @keyframes appearance-in { from { transform: translateX(100%); opacity: .6; } }
 .reduce-motion .appearance-panel { animation: none; }
+.appearance-hint { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }

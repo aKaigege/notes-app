@@ -96,6 +96,38 @@ pub fn take_native_drag_end() -> Option<NativeDragEnd> {
     LAST_DRAG_END.lock().ok()?.take()
 }
 
+/// AppKit exposes the user-facing display names that the generic winit/Tauri
+/// monitor API may leave empty on macOS (for example "Built-in Retina Display").
+pub fn native_screen_names() -> Vec<String> {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Vec::new();
+    };
+    NSScreen::screens(mtm)
+        .iter()
+        .map(|screen| screen.localizedName().to_string())
+        .collect()
+}
+
+/// Move an NSWindow to the center of the selected AppKit screen's visible
+/// frame. Keeping name enumeration and movement in AppKit guarantees that a
+/// menu entry always refers to the display whose localized name it shows.
+pub unsafe fn move_window_to_native_screen(window: usize, screen_index: usize) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let Some(screen) = NSScreen::screens(mtm).iter().nth(screen_index) else {
+        return false;
+    };
+    let window = unsafe { &*(window as *const NSWindow) };
+    let visible = screen.visibleFrame();
+    let mut frame = window.frame();
+    frame.origin.x = visible.origin.x + (visible.size.width - frame.size.width) / 2.0;
+    frame.origin.y = visible.origin.y + (visible.size.height - frame.size.height) / 2.0;
+    window.setFrame_display(frame, true);
+    window.orderFrontRegardless();
+    true
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NotchGeometry {
     pub safe_top: f64,

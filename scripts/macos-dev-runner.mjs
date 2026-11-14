@@ -43,7 +43,7 @@ if (!sourceExecutable) {
   process.exit(1);
 }
 
-const appRoot = path.join(projectRoot, "src-tauri", "target", "debug", "Notes App Dev.app");
+const appRoot = path.join(projectRoot, "src-tauri", "target", "debug", "Cuepin Dev.app");
 const contents = path.join(appRoot, "Contents");
 const macOSDirectory = path.join(contents, "MacOS");
 const resourcesDirectory = path.join(contents, "Resources");
@@ -59,11 +59,11 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>Notes App Dev</string>
+  <key>CFBundleDisplayName</key><string>Cuepin Dev</string>
   <key>CFBundleExecutable</key><string>notes-app</string>
-  <key>CFBundleIdentifier</key><string>com.notesapp.desktop</string>
+  <key>CFBundleIdentifier</key><string>com.notesapp.desktop.dev</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Notes App Dev</string>
+  <key>CFBundleName</key><string>Cuepin Dev</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>0.1.0</string>

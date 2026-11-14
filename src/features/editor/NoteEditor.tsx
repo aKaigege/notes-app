@@ -16,6 +16,7 @@ import {
   RotateCcw,
   FolderInput,
   Rows3,
+  ALargeSmall,
   MonitorPlay,
   Palette,
 } from "lucide-react";
@@ -51,7 +52,7 @@ export function NoteEditor({
   onTeleprompter,
   onWindowDrag,
 }: Props) {
-  const { fontSize, lineHeight, setLineHeight, stickyColor } = useUIStore();
+  const { fontSize, setFontSize, lineHeight, setLineHeight, stickyColor } = useUIStore();
   const [colorPalette, setColorPalette] = useState(false);
   const [stickyNoteColor, setStickyNoteColor] = useState(() => readStickyNoteColor(note.id, stickyColor));
   const saved = useCallback(onSaved, [onSaved]),
@@ -82,6 +83,25 @@ export function NoteEditor({
     },
     [auto.flush],
   );
+  useEffect(() => {
+    const runCommand = (event: Event) => {
+      if (!editor || trash) return;
+      const command = (event as CustomEvent<string>).detail;
+      if (command === "bold") editor.chain().focus().toggleBold().run();
+      if (command === "italic") editor.chain().focus().toggleItalic().run();
+      if (command === "bullet_list") editor.chain().focus().toggleBulletList().run();
+      if (command === "ordered_list") editor.chain().focus().toggleOrderedList().run();
+      if (command === "checklist") editor.chain().focus().toggleTaskList().run();
+      if (command === "link") {
+        const url = prompt("Link URL", editor.getAttributes("link").href || "https://");
+        if (url === null) return;
+        if (url) editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
+        else editor.chain().focus().unsetLink().run();
+      }
+    };
+    addEventListener("editor:command", runCommand);
+    return () => removeEventListener("editor:command", runCommand);
+  }, [editor, trash]);
   if (!editor) return null;
   const property = async (p: Partial<Pick<Note, "folderId" | "isPinned">>) => {
     try {
@@ -158,6 +178,18 @@ export function NoteEditor({
           <button onClick={link} aria-label="Link">
             <LinkIcon />
           </button>
+          <label className="line-height" title="Font size">
+            <ALargeSmall />
+            <select
+              aria-label="Font size"
+              value={fontSize}
+              onChange={(e) => setFontSize(Number(e.target.value))}
+            >
+              <option value="15">Small</option>
+              <option value="17">Default</option>
+              <option value="20">Large</option>
+            </select>
+          </label>
           <label className="line-height" title="Line spacing">
             <Rows3 />
             <select

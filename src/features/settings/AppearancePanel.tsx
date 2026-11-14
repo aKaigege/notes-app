@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { emit } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { RotateCcw, X } from "lucide-react";
 import { useUIStore, type PrompterAlignment, type StickyColor } from "../../stores/uiStore";
 import { useI18n } from "../../i18n";
@@ -29,12 +30,15 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
   const textSizes = [{ label: t("small"), value: 15 }, { label: t("normal"), value: 17 }, { label: t("large"), value: 20 }];
   const noteLines = [{ label: t("compact"), value: 1.35 }, { label: t("normal"), value: 1.55 }, { label: t("relaxed"), value: 1.8 }];
   const prompterSizes = [{ label: t("small"), value: 21 }, { label: t("normal"), value: 25 }, { label: t("large"), value: 31 }];
-  const prompterLines = [{ label: t("compact"), value: 1.1 }, { label: t("normal"), value: 1.3 }, { label: t("relaxed"), value: 1.55 }];
+  const prompterLines = [{ label: t("compact"), value: 1.15 }, { label: t("normal"), value: 1.3 }, { label: t("relaxed"), value: 1.5 }];
   const prompterWindows = [{ label: t("small"), value: 0.84 }, { label: t("normal"), value: 1 }, { label: t("large"), value: 1.22 }];
   const speeds = [{ label: t("slow"), value: 18 }, { label: t("normal"), value: 32 }, { label: t("fast"), value: 52 }];
   const preview = useRef<HTMLDivElement>(null);
   const hovered = useRef(false);
   const previewOffset = useRef(0);
+  const setProtection = (target: "main" | "sticky" | "prompter", enabled: boolean) => {
+    void invoke("set_capture_protection", { target, protected: enabled });
+  };
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -88,6 +92,13 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
             }} /></label>
           </fieldset>
 
+          <fieldset><legend>{t("captureProtection")}</legend>
+            <label className="switch-row"><span>{t("protectMainCapture")}</span><input type="checkbox" checked={settings.protectMainCapture} onChange={(event) => { settings.setProtectMainCapture(event.target.checked); setProtection("main", event.target.checked); }} /></label>
+            <label className="switch-row"><span>{t("protectStickyCapture")}</span><input type="checkbox" checked={settings.protectStickyCapture} onChange={(event) => { settings.setProtectStickyCapture(event.target.checked); setProtection("sticky", event.target.checked); }} /></label>
+            <label className="switch-row"><span>{t("protectPrompterCapture")}</span><input type="checkbox" checked={settings.protectPrompterCapture} onChange={(event) => { settings.setProtectPrompterCapture(event.target.checked); setProtection("prompter", event.target.checked); }} /></label>
+            <p className="appearance-hint">{t("captureProtectionHint")}</p>
+          </fieldset>
+
           <fieldset><legend>{t("teleprompter")}</legend>
             <div className="speed-preview" ref={preview} style={{ background: `rgba(5, 5, 6, ${settings.prompterOpacity})` }} onMouseEnter={() => { hovered.current = true; }} onMouseLeave={() => { hovered.current = false; }}>
               <div style={{ fontSize: settings.prompterFontSize, lineHeight: settings.prompterLineHeight, textAlign: settings.prompterAlignment, textAlignLast: "left" }}>
@@ -111,6 +122,9 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
           settings.resetAppearance();
           void emit("appearance:sticky-opacity", 1);
           void emit("appearance:sticky-color", "yellow");
+          setProtection("main", false);
+          setProtection("sticky", true);
+          setProtection("prompter", true);
         }}><RotateCcw /> {t("restoreDefaults")}</button><button className="done" onClick={onClose}>{t("done")}</button></footer>
       </section>
     </div>
