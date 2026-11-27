@@ -82,11 +82,11 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11px;
   opacity: 0.78;
 }
 .is-mini .sticky-heading strong {
-  font-size: 14px;
+  font-size: 12px;
   opacity: 1;
 }
 .sticky-controls {
@@ -118,18 +118,19 @@ body,
   animation: sticky-spin 1s linear infinite;
 }
 .sticky-prose {
-  height: calc(100vh - 32px);
+  height: calc(100vh - 33px);
+  box-sizing: border-box;
   overflow: auto;
-  padding: 14px 16px 14px;
+  padding: 8px 12px 12px;
   outline: 0;
-  font-size: var(--sticky-font-size, 16px);
+  font-size: var(--sticky-font-size, 14px);
   line-height: var(--sticky-line-height, 1.55);
 }
 .sticky-prose p {
   margin: 0.35em 0;
 }
 .sticky-prose p:first-child {
-  font-size: 20px;
+  font-size: calc(var(--sticky-font-size, 14px) + 1px);
   font-weight: 650;
 }
 .sticky-prose ul[data-type="taskList"] {

@@ -114,6 +114,32 @@ fn build_macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<t
 }
 
 #[cfg(target_os = "macos")]
+fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let window = match app.get_webview_window("main") {
+        Some(window) => window,
+        None => {
+            // Stickies may keep the process alive after the Notes window was
+            // destroyed. Dock reopening must also handle that lifecycle state.
+            let config = app.config().app.windows.iter().find(|config| config.label == "main")
+                .ok_or("Notes window configuration is missing")?;
+            tauri::WebviewWindowBuilder::from_config(app, config)
+                .map_err(|error| error.to_string())?
+                .build().map_err(|error| error.to_string())?
+        }
+    };
+    window.show().map_err(|error| error.to_string())?;
+    window.unminimize().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Err(error) = restore_main_window(app) {
+        eprintln!("Unable to restore the Notes window: {error}");
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn handle_macos_menu(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
     if let Some(index) = event.id().0.strip_prefix("move_to_display_")
         .and_then(|value| value.parse::<usize>().ok())
@@ -135,11 +161,7 @@ fn handle_macos_menu(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
         | "open_prompter" | "pin_note" | "trash_note" | "format_bold"
         | "format_italic" | "format_bullet_list" | "format_ordered_list"
         | "format_checklist" | "format_link" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
             let event_name = match event.id().0.as_str() {
                 "new_note" => "menu:new-note",
                 "new_folder" => "menu:new-folder",
@@ -158,11 +180,7 @@ fn handle_macos_menu(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
         }
         "new_sticky" => { let _ = app.emit_to("main", "menu:new-sticky", ()); }
         "show_main" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
         }
         _ => {}
     }
@@ -172,6 +190,19 @@ fn handle_macos_menu(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(|_window, _event| {
+            #[cfg(target_os = "macos")]
+            if _window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
+                    // Closing Notes hides it; Cmd+Q still quits the application.
+                    // Keep its editor alive while independent Stickies remain open.
+                    api.prevent_close();
+                    if let Err(error) = _window.hide() {
+                        eprintln!("Unable to hide the Notes window: {error}");
+                    }
+                }
+            }
+        })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             {
@@ -188,6 +219,7 @@ pub fn run() {
             notes::bootstrap,
             notes::list_notes,
             notes::reorder_notes,
+            notes::reorder_folders,
             notes::get_note,
             notes::create_note,
             notes::update_note,
@@ -199,6 +231,7 @@ pub fn run() {
             notes::delete_folder,
             windows::open_sticky,
             windows::open_sticky_group,
+            windows::resize_sticky_group,
             windows::set_sticky_group_mode,
             windows::layout_sticky_group,
             windows::reconcile_sticky_group,
@@ -209,6 +242,13 @@ pub fn run() {
             windows::open_teleprompter,
             windows::set_capture_protection,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running notes application");
+        .build(tauri::generate_context!())
+        .expect("error while building notes application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                // has_visible_windows includes Stickies, so it must not gate restoration.
+                show_main_window(_app);
+            }
+        });
 }

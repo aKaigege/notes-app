@@ -11,8 +11,6 @@ import {
   LoaderCircle,
   MonitorPlay,
   Palette,
-  Pin,
-  PinOff,
   X,
 } from "lucide-react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
@@ -23,6 +21,7 @@ import { useAutoSave } from "../../hooks/useAutoSave";
 import { readPrompterPreferences, readSavedStickyNoteColor, readStickyNoteColor, saveStickyNoteColor, useUIStore } from "../../stores/uiStore";
 import type { Note } from "../../types/notes";
 import { useI18n } from "../../i18n";
+import { StickyTopButton } from "./StickyTopButton";
 import "./sticky.css";
 import "./sticky-animation.css";
 
@@ -40,8 +39,7 @@ const service = new NoteService(repo);
 export function StickyApp() {
   const id = new URLSearchParams(location.search).get("noteId");
   const [note, setNote] = useState<Note | null>(null),
-    [error, setError] = useState(""),
-    [top, setTop] = useState(true);
+    [error, setError] = useState("");
   useEffect(() => {
     if (!id) {
       setError("Missing note id");
@@ -72,12 +70,6 @@ export function StickyApp() {
   return (
     <StickyEditor
       note={note}
-      top={top}
-      onTop={async () => {
-        const next = !top;
-        await getCurrentWindow().setAlwaysOnTop(next);
-        setTop(next);
-      }}
       onSaved={setNote}
     />
   );
@@ -85,13 +77,9 @@ export function StickyApp() {
 
 function StickyEditor({
   note,
-  top,
-  onTop,
   onSaved,
 }: {
   note: Note;
-  top: boolean;
-  onTop: () => void;
   onSaved: (n: Note) => void;
 }) {
   const settings = useUIStore();
@@ -122,7 +110,7 @@ function StickyEditor({
     () =>
       readStickyNoteColor(note.id, settings.stickyColor),
   );
-  const expandedSize = useRef({ width: 260, height: 240 });
+  const expandedSize = useRef({ width: 260, height: 180 });
   const saved = useCallback(onSaved, [onSaved]);
   const failed = useCallback((e: string) => console.error(e), []);
   const auto = useAutoSave(note, service, saved, failed);
@@ -196,7 +184,7 @@ function StickyEditor({
       style={
         {
           "--sticky-line-height": settings.lineHeight,
-          "--sticky-font-size": `${settings.fontSize}px`,
+          "--sticky-font-size": `${Math.max(11, settings.fontSize - 3)}px`,
           "--sticky-opacity-percent": `${Math.round(settings.stickyOpacity * 100)}%`,
         } as React.CSSProperties
       }
@@ -263,14 +251,7 @@ function StickyEditor({
           >
             {mini ? <ChevronDown /> : <ChevronUp />}
           </button>
-          {!mini && (
-            <button
-              onClick={onTop}
-              title={top ? "Disable always on top" : "Keep on top"}
-            >
-              {top ? <Pin /> : <PinOff />}
-            </button>
-          )}
+          <StickyTopButton />
           <button
             onClick={() => void getCurrentWindow().close()}
             title="Close sticky"

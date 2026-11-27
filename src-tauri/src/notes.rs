@@ -161,13 +161,41 @@ pub fn list_notes(query: ListQuery, db: State<Database>) -> Result<Vec<Note>, St
 #[tauri::command]
 pub fn reorder_notes(folder_id: String, note_ids: Vec<String>, db: State<Database>) -> Result<(), String> {
     let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    reorder_notes_inner(&mut connection, &folder_id, &note_ids)
+}
+
+fn reorder_notes_inner(connection: &mut Connection, folder_id: &str, note_ids: &[String]) -> Result<(), String> {
+    if note_ids.iter().collect::<std::collections::HashSet<_>>().len() != note_ids.len() {
+        return Err("Duplicate note IDs".into());
+    }
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
-    transaction.execute("DELETE FROM note_order WHERE folder_id=?1", [&folder_id]).map_err(|e| e.to_string())?;
     for (position, note_id) in note_ids.iter().enumerate() {
-        transaction.execute(
-            "INSERT INTO note_order(note_id,folder_id,position) SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM notes WHERE id=?1 AND folder_id=?2 AND deleted_at IS NULL)",
-            params![note_id, folder_id, position as i64],
+        let changed = transaction.execute(
+            "INSERT INTO note_order(note_id,folder_id,position) SELECT id,COALESCE(folder_id,''),?2 FROM notes WHERE id=?1 AND deleted_at IS NULL AND (?3='' OR folder_id=?3) ON CONFLICT(note_id) DO UPDATE SET folder_id=excluded.folder_id,position=excluded.position",
+            params![note_id, position as i64, folder_id],
         ).map_err(|e| e.to_string())?;
+        if changed != 1 { return Err("Note list changed. Reload and try again.".into()); }
+    }
+    transaction.commit().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn reorder_folders(folder_ids: Vec<String>, db: State<Database>) -> Result<(), String> {
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    reorder_folders_inner(&mut connection, &folder_ids)
+}
+
+fn reorder_folders_inner(connection: &mut Connection, ids: &[String]) -> Result<(), String> {
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    let existing = all_folders(&transaction)?;
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    if unique.len() != ids.len() || existing.len() != ids.len()
+        || existing.iter().any(|f| !unique.contains(&f.id)) {
+        return Err("Folder list changed. Reload and try again.".into());
+    }
+    for (position, id) in ids.iter().enumerate() {
+        transaction.execute("UPDATE folders SET sort_order=?1 WHERE id=?2", params![position as i64, id])
+            .map_err(|e| e.to_string())?;
     }
     transaction.commit().map_err(|e| e.to_string())
 }
@@ -307,6 +335,32 @@ fn delete_note_permanently_inner(c: &Connection, id: &str) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn note_reorder_upserts_and_rolls_back_invalid_input() {
+        let db = Database::open(PathBuf::from(":memory:")).unwrap();
+        let mut c = db.0.lock().unwrap();
+        for id in ["order-a", "order-b"] {
+            c.execute("INSERT INTO notes(id,title,content_json,plain_text,created_at,updated_at) VALUES(?1,?1,'{}','',datetime('now'),datetime('now'))", [id]).unwrap();
+        }
+        let order = vec!["order-b".into(), "order-a".into()];
+        reorder_notes_inner(&mut c, "", &order).unwrap();
+        reorder_notes_inner(&mut c, "", &order).unwrap();
+        assert!(reorder_notes_inner(&mut c, "", &["order-a".into(), "missing".into()]).is_err());
+        assert!(reorder_notes_inner(&mut c, "", &["order-a".into(), "order-a".into()]).is_err());
+        let results = query_notes(&c, &ListQuery { folder_id: None, search: Some("order-".into()), trash: Some(false), sort: Some("manual".into()) }).unwrap();
+        assert_eq!(results.into_iter().map(|n| n.id).collect::<Vec<_>>(), order);
+    }
+    #[test]
+    fn folder_order_persists_and_rejects_stale_lists() {
+        let db = Database::open(PathBuf::from(":memory:")).unwrap();
+        let mut c = db.0.lock().unwrap();
+        let ids: Vec<String> = all_folders(&c).unwrap().into_iter().rev().map(|f| f.id).collect();
+        reorder_folders_inner(&mut c, &ids).unwrap();
+        assert_eq!(all_folders(&c).unwrap().into_iter().map(|f| f.id).collect::<Vec<_>>(), ids);
+        assert!(reorder_folders_inner(&mut c, &[ids[0].clone(), ids[0].clone()]).is_err());
+        assert!(reorder_folders_inner(&mut c, &[]).is_err());
+        assert_eq!(all_folders(&c).unwrap().into_iter().map(|f| f.id).collect::<Vec<_>>(), ids);
+    }
     #[test]
     fn opens_and_migrates() {
         let db = Database::open(PathBuf::from(":memory:")).unwrap();

@@ -221,7 +221,9 @@ svg {
   color: var(--accent);
   font-size: 12px;
 }
-.select-notes:hover { background: var(--hover); }
+.select-notes:hover {
+  background: var(--hover);
+}
 .primary-icon {
   background: var(--accent);
   color: #fff;
@@ -294,11 +296,24 @@ svg {
   background: var(--surface);
   font-size: 11px;
 }
-.bulk-toolbar button:hover:not(:disabled) { background: var(--hover); }
-.bulk-toolbar button:disabled { opacity: .42; }
-.bulk-toolbar button.danger { color: #d34b43; }
-.bulk-toolbar svg { width: 13px; height: 13px; }
-.bulk-toolbar select { max-width: 105px; border: 0; background: transparent; }
+.bulk-toolbar button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.bulk-toolbar button:disabled {
+  opacity: 0.42;
+}
+.bulk-toolbar button.danger {
+  color: #d34b43;
+}
+.bulk-toolbar svg {
+  width: 13px;
+  height: 13px;
+}
+.bulk-toolbar select {
+  max-width: 105px;
+  border: 0;
+  background: transparent;
+}
 .cards {
   overflow: auto;
   padding: 8px;
@@ -328,8 +343,13 @@ svg {
   flex: none;
   color: var(--muted);
 }
-.bulk-selected .bulk-check { color: var(--accent); }
-.bulk-check svg { width: 18px; height: 18px; }
+.bulk-selected .bulk-check {
+  color: var(--accent);
+}
+.bulk-check svg {
+  width: 18px;
+  height: 18px;
+}
 .note-card > div {
   display: flex;
   align-items: center;
@@ -349,13 +369,23 @@ svg {
   flex: none;
   border-radius: 50%;
   background: var(--sticky-indicator, #f4d64f);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
-.note-sticky-color[data-color="blue"] { --sticky-indicator: #8cc8ee; }
-.note-sticky-color[data-color="green"] { --sticky-indicator: #a8d68d; }
-.note-sticky-color[data-color="pink"] { --sticky-indicator: #efa8ba; }
-.note-sticky-color[data-color="purple"] { --sticky-indicator: #c0a5df; }
-.note-sticky-color[data-color="gray"] { --sticky-indicator: #c8c8c5; }
+.note-sticky-color[data-color="blue"] {
+  --sticky-indicator: #8cc8ee;
+}
+.note-sticky-color[data-color="green"] {
+  --sticky-indicator: #a8d68d;
+}
+.note-sticky-color[data-color="pink"] {
+  --sticky-indicator: #efa8ba;
+}
+.note-sticky-color[data-color="purple"] {
+  --sticky-indicator: #c0a5df;
+}
+.note-sticky-color[data-color="gray"] {
+  --sticky-indicator: #c8c8c5;
+}
 .note-card p {
   margin: 5px 0;
   font-size: 13px;
@@ -420,9 +450,16 @@ svg {
 .editor-actions button:hover {
   background: var(--hover);
 }
-.note-sticky-color-control { position: relative; }
-.note-sticky-color-control > button { gap: 3px; }
-.note-sticky-color-control > button .note-sticky-color { width: 8px; height: 8px; }
+.note-sticky-color-control {
+  position: relative;
+}
+.note-sticky-color-control > button {
+  gap: 3px;
+}
+.note-sticky-color-control > button .note-sticky-color {
+  width: 8px;
+  height: 8px;
+}
 .note-sticky-palette {
   position: absolute;
   z-index: 30;
@@ -435,7 +472,7 @@ svg {
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
 }
 .note-sticky-palette button {
   width: 24px;
@@ -444,14 +481,27 @@ svg {
   border: 0;
   border-radius: 50%;
   background: var(--sticky-swatch, #f4d64f);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .13);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.13);
 }
-.note-sticky-palette button.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
-.note-sticky-palette button[data-color="blue"] { --sticky-swatch: #8cc8ee; }
-.note-sticky-palette button[data-color="green"] { --sticky-swatch: #a8d68d; }
-.note-sticky-palette button[data-color="pink"] { --sticky-swatch: #efa8ba; }
-.note-sticky-palette button[data-color="purple"] { --sticky-swatch: #c0a5df; }
-.note-sticky-palette button[data-color="gray"] { --sticky-swatch: #c8c8c5; }
+.note-sticky-palette button.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.note-sticky-palette button[data-color="blue"] {
+  --sticky-swatch: #8cc8ee;
+}
+.note-sticky-palette button[data-color="green"] {
+  --sticky-swatch: #a8d68d;
+}
+.note-sticky-palette button[data-color="pink"] {
+  --sticky-swatch: #efa8ba;
+}
+.note-sticky-palette button[data-color="purple"] {
+  --sticky-swatch: #c0a5df;
+}
+.note-sticky-palette button[data-color="gray"] {
+  --sticky-swatch: #c8c8c5;
+}
 .save {
   display: flex;
   align-items: center;
@@ -795,4 +845,26 @@ select,
   inset: 0 0 auto;
   height: 49px;
   cursor: default;
+}
+
+.folder-row,
+.note-card {
+  position: relative;
+}
+[data-drop-edge]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 3px;
+  background: var(--accent, #d49b24);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+[data-drop-edge="before"]::after {
+  top: 0;
+}
+[data-drop-edge="after"]::after {
+  bottom: 0;
 }

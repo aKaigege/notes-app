@@ -1,6 +1,8 @@
+import { stickyGroupHeight } from "./groupLayout";
+import { StickyTopButton } from "./StickyTopButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Eye, EyeOff, Folder, GripVertical, MonitorPlay, Palette, X } from "lucide-react";
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -50,7 +52,7 @@ function GroupStickyCard({ note, mini, color, onMini, onColor, onClose, onSaved 
   return <Reorder.Item as="article" value={note} dragListener={false} dragControls={dragControls} layout="position" transition={{ type: "spring", stiffness: 430, damping: 38 }} className={`group-sticky-card ${mini ? "mini" : ""}`} data-color={color} style={{
     "--group-sticky-opacity": `${Math.round(settings.stickyOpacity * 100)}%`,
     "--group-sticky-line-height": settings.lineHeight,
-    "--group-sticky-font-size": `${settings.fontSize}px`,
+    "--group-sticky-font-size": `${Math.max(11, settings.fontSize - 3)}px`,
   } as React.CSSProperties}>
     <header onPointerDown={(event) => { if (!(event.target as HTMLElement).closest("button")) dragControls.start(event); }}>
       <GripVertical /><strong>{note.title || "Untitled"}</strong>
@@ -77,7 +79,6 @@ export function StickyGroupApp() {
   const [collapsed, setCollapsed] = useState(false);
   const [error, setError] = useState("");
   const reorderTimer = useRef(0);
-  const expandedHeight = useRef(640);
 
   useEffect(() => {
     Promise.all([repo.bootstrap(), repo.list({ folderId, trash: false, sort: "manual" })])
@@ -128,33 +129,24 @@ export function StickyGroupApp() {
   };
   const visibleNotes = notes.filter((note) => !closedNotes.has(note.id));
   const allMini = visibleNotes.length > 0 && visibleNotes.every((note) => miniNotes.has(note.id));
-  const toggleGroup = async () => {
-    try {
-      const window = getCurrentWindow();
-      const scale = await window.scaleFactor();
-      const size = (await window.innerSize()).toLogical(scale);
-      await window.setResizable(true);
-      if (!collapsed) {
-        expandedHeight.current = Math.max(180, size.height);
-        await window.setSize(new LogicalSize(size.width, 44));
-        setCollapsed(true);
-      } else {
-        await window.setSize(new LogicalSize(size.width, expandedHeight.current));
-        setCollapsed(false);
-      }
-      await window.setResizable(false);
-    } catch (reason) {
-      void getCurrentWindow().setResizable(false);
-      setError(String(reason));
-    }
-  };
+  const miniCount = visibleNotes.filter((note) => miniNotes.has(note.id)).length;
+  const desiredHeight = stickyGroupHeight(visibleNotes.length - miniCount, miniCount, collapsed);
+  useEffect(() => {
+    void repo.resizeStickyGroup(desiredHeight).catch((reason) => setError(String(reason)));
+  }, [desiredHeight]);
+  const toggleGroup = () => setCollapsed((value) => !value);
+
 
   return <main className={`sticky-group-shell ${collapsed ? "collapsed" : ""}`}>
     <header onMouseDown={(event) => {
-      if (event.button === 0 && !(event.target as HTMLElement).closest("button")) void getCurrentWindow().startDragging();
+      if (event.button === 0 && !(event.target as HTMLElement).closest("button")) {
+        event.preventDefault();
+        void getCurrentWindow().startDragging().catch((reason) => setError(String(reason)));
+      }
     }}>
       <div className="sticky-group-name"><Folder /><strong>{name}</strong><span>{visibleNotes.length}</span></div>
       <div className="sticky-group-controls">
+        <StickyTopButton />
         <button onClick={() => setMiniNotes(allMini ? new Set() : new Set(visibleNotes.map((note) => note.id)))} disabled={!visibleNotes.length} title={allMini ? t("expandAllStickies") : t("minimizeAllStickies")}><span className="sr-only">{allMini ? t("expandAllStickies") : t("minimizeAllStickies")}</span>{allMini ? <ChevronDown /> : <ChevronUp />}</button>
         <button onClick={() => void toggleGroup()} disabled={!notes.length} title={collapsed ? t("showGroup") : t("minimizeGroup")}><span className="sr-only">{collapsed ? t("showGroup") : t("minimizeGroup")}</span>{collapsed ? <Eye /> : <EyeOff />}</button>
         <button onClick={() => void getCurrentWindow().close()} title={t("closeGroup")}><span className="sr-only">{t("closeGroup")}</span><X /></button>

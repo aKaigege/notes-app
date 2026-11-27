@@ -20,6 +20,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { tauriNoteRepository as repo } from "./repositories/noteRepository";
+import { reorder } from "./services/reorder";
 import { NoteService } from "./services/noteService";
 import type { Folder, Note, NoteQuery } from "./types/notes";
 import { readPrompterPreferences, readSavedStickyNoteColor, useUIStore } from "./stores/uiStore";
@@ -88,6 +89,9 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+  const drag = useRef<{ kind: "folder" | "note"; id: string; handled: boolean; cancelled: boolean } | null>(null);
+  const [dropHint, setDropHint] = useState<{ id: string; after: boolean } | null>(null);
+  const orderBusy = useRef(false);
   const stickyPrepare = useRef<Promise<void> | null>(null);
   const stickyDragImage = useRef<HTMLCanvasElement | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]),
@@ -96,7 +100,12 @@ function App() {
     [folder, setFolder] = useState<string | undefined>(),
     [trash, setTrash] = useState(false),
     [search, setSearch] = useState(""),
-    [sort, setSort] = useState<NoteQuery["sort"]>("updated"),
+    [sort, setSort] = useState<NoteQuery["sort"]>(() => {
+      try {
+        const saved = localStorage.getItem("notes-list-sort");
+        return ["updated", "created", "title", "manual"].includes(saved ?? "") ? saved as NoteQuery["sort"] : "updated";
+      } catch { return "updated"; }
+    }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null),
@@ -128,6 +137,9 @@ function App() {
     protectStickyCapture,
     protectPrompterCapture,
   } = useUIStore();
+  useEffect(() => {
+    try { localStorage.setItem("notes-list-sort", sort ?? "updated"); } catch { /* Sorting remains usable without preferences storage. */ }
+  }, [sort]);
   const current = notes.find((n) => n.id === selected) || null;
   const query = useMemo(
     () => ({ folderId: folder, search: search || undefined, trash, sort }),
@@ -436,6 +448,52 @@ function App() {
       setError(errorText(e));
     }
   };
+  const saveOrder = async (kind: "folder" | "note", source: string, target: string, after = false) => {
+    if (orderBusy.current || source === target) return;
+    if (kind === "note" && (trash || search || bulkMode)) return;
+    orderBusy.current = true;
+    try {
+      if (kind === "folder") {
+        const ordered = reorder(folders, source, target, after);
+        await repo.reorderFolders(ordered.map((item) => item.id));
+        setFolders(ordered);
+      } else {
+        const from = notes.find((item) => item.id === source);
+        const to = notes.find((item) => item.id === target);
+        if (!from || !to || from.isPinned !== to.isPinned) return;
+        const ordered = reorder(notes, source, target, after);
+        await repo.reorderNotes(folder ?? "", ordered.map((item) => item.id));
+        setSort("manual");
+        await load({ ...query, sort: "manual" });
+      }
+    } catch (reason) { setError(errorText(reason)); }
+    finally { orderBusy.current = false; }
+  };
+  const dragOver = (event: React.DragEvent, kind: "folder" | "note", id: string) => {
+    if (drag.current?.kind !== kind || (kind === "note" && (trash || search || bulkMode))) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setDropHint({ id, after: event.clientY > bounds.top + bounds.height / 2 });
+  };
+  const dropOrder = (event: React.DragEvent, kind: "folder" | "note", target: string) => {
+    if (drag.current?.kind !== kind) return;
+    event.preventDefault();
+    event.stopPropagation();
+    drag.current.handled = true;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    void saveOrder(kind, drag.current.id, target, event.clientY > bounds.top + bounds.height / 2);
+    setDropHint(null);
+  };
+  const keyboardOrder = (event: React.KeyboardEvent, kind: "folder" | "note", id: string) => {
+    if (!event.altKey || !event.shiftKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const items = kind === "folder" ? folders : notes;
+    const index = items.findIndex((item) => item.id === id);
+    const down = event.key === "ArrowDown";
+    const target = items[index + (down ? 1 : -1)];
+    if (target) void saveOrder(kind, id, target.id, down);
+  };
   const resize = (
     kind: "side" | "list",
     e: React.PointerEvent<HTMLDivElement>,
@@ -468,6 +526,12 @@ function App() {
   };
   return (
     <main
+      onDragOver={(event) => { if (drag.current) event.preventDefault(); }}
+      onDrop={(event) => {
+        if (drag.current) { event.preventDefault(); drag.current.handled = true; }
+        setDropHint(null);
+      }}
+      onKeyDownCapture={(event) => { if (event.key === "Escape" && drag.current) drag.current.cancelled = true; }}
       className="app-shell"
       onContextMenu={(e) => e.preventDefault()}
       style={
@@ -500,9 +564,21 @@ function App() {
             {t("allNotes")}
           </button>
           {folders.map((f) => (
-            <div className="folder-row" key={f.id} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setFolderMenu(f.id); }}>
+            <div className="folder-row" key={f.id}
+              data-drop-edge={dropHint?.id === f.id ? (dropHint.after ? "after" : "before") : undefined}
+              onDragOver={(event) => dragOver(event, "folder", f.id)}
+              onDrop={(event) => dropOrder(event, "folder", f.id)} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setFolderMenu(f.id); }}>
               <button
                 className={folder === f.id && !trash ? "nav active" : "nav"}
+                draggable
+                onDragStart={(event) => {
+                  drag.current = { kind: "folder", id: f.id, handled: false, cancelled: false };
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("application/x-notes-app-folder", f.id);
+                }}
+                onDragEnd={() => { drag.current = null; setDropHint(null); }}
+                onKeyDown={(event) => keyboardOrder(event, "folder", f.id)}
+                aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
                 onDoubleClick={() =>
                   setFolderDialog({ kind: "rename", folder: f })
                 }
@@ -688,7 +764,13 @@ function App() {
                 key={n.id}
                 draggable={!trash && !bulkMode}
                 className={`${n.id === selected && !bulkMode ? "note-card selected" : "note-card"}${bulkSelected.has(n.id) ? " bulk-selected" : ""}`}
+                data-drop-edge={dropHint?.id === n.id ? (dropHint.after ? "after" : "before") : undefined}
+                onDragOver={(event) => dragOver(event, "note", n.id)}
+                onDrop={(event) => dropOrder(event, "note", n.id)}
+                onKeyDown={(event) => keyboardOrder(event, "note", n.id)}
+                aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
                 onDragStart={(e) => {
+                  drag.current = { kind: "note", id: n.id, handled: false, cancelled: false };
                   stickyDragImage.current?.remove();
                   const dragImage = stickyDragIcon();
                   stickyDragImage.current = dragImage;
@@ -712,12 +794,18 @@ function App() {
                 aria-pressed={bulkMode ? bulkSelected.has(n.id) : undefined}
                 onDragEnd={async () => {
                   try {
+                    const session = drag.current;
+                    // Consume native release coordinates even for internal/cancelled drags.
                     const dropPosition = await repo.captureStickyDrop();
                     await stickyPrepare.current;
-                    if (dropPosition) await repo.dropSticky(n.id, dropPosition);
+                    if (session && !session.handled && !session.cancelled && dropPosition) {
+                      await repo.dropSticky(n.id, dropPosition);
+                    }
                   } catch (reason) {
                     setError(errorText(reason));
                   }
+                  drag.current = null;
+                  setDropHint(null);
                   stickyPrepare.current = null;
                   stickyDragImage.current?.remove();
                   stickyDragImage.current = null;

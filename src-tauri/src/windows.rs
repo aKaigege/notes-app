@@ -2,16 +2,16 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{
-    AppHandle, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
 use crate::notes::Database;
 
 const STICKY_WIDTH: f64 = 260.0;
-const STICKY_HEIGHT: f64 = 240.0;
+const STICKY_HEIGHT: f64 = 180.0;
 const STICKY_GROUP_WIDTH: f64 = 284.0;
-const STICKY_GAP: f64 = 12.0;
+const STICKY_GAP: f64 = 8.0;
 const PROMPTER_WIDTH: f64 = 360.0;
 const PROMPTER_HEIGHT: f64 = 240.0;
 static MAIN_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(false);
@@ -116,6 +116,40 @@ pub fn open_sticky(note_id: String, at_cursor: bool, app: AppHandle) -> Result<(
     open_sticky_at_position(note_id, drop_position, app)
 }
 
+// Keep new windows on the requested monitor. Once its slots are occupied,
+// wrap around and overlap instead of drifting into another display.
+fn sticky_slot(
+    origin: PhysicalPosition<i32>, size: PhysicalSize<u32>, scale: f64,
+    window: LogicalSize<f64>, index: usize, vertical: bool,
+) -> PhysicalPosition<i32> {
+    let width = size.width as f64 / scale;
+    let height = size.height as f64 / scale;
+    let columns = ((width - 32.0 + STICKY_GAP) / (window.width + STICKY_GAP)).floor().max(1.0) as usize;
+    let rows = if vertical {
+        ((height - 96.0 + STICKY_GAP) / (window.height + STICKY_GAP)).floor().max(1.0) as usize
+    } else { 1 };
+    let slot = index % (columns * rows);
+    let x = (16.0 + (slot / rows) as f64 * (window.width + STICKY_GAP))
+        .min((width - window.width).max(0.0));
+    let y = (48.0 + (slot % rows) as f64 * (window.height + STICKY_GAP))
+        .min((height - window.height).max(0.0));
+    PhysicalPosition::new(origin.x + (x * scale).round() as i32, origin.y + (y * scale).round() as i32)
+}
+
+fn sticky_count_on_monitor(app: &AppHandle, monitor: &tauri::Monitor, groups: bool) -> usize {
+    let origin = monitor.position();
+    let size = monitor.size();
+    app.webview_windows().into_iter().filter(|(label, window)| {
+        let matches = if groups { label.starts_with("sticky-group-") }
+            else { label.starts_with("sticky-") && !label.starts_with("sticky-group-") && !label.starts_with("sticky-drag-") };
+        matches && window.outer_position().is_ok_and(|p| {
+            p.x >= origin.x && p.y >= origin.y
+                && (p.x as i64) < origin.x as i64 + size.width as i64
+                && (p.y as i64) < origin.y as i64 + size.height as i64
+        })
+    }).count()
+}
+
 #[tauri::command]
 pub fn open_sticky_group(
     folder_id: String,
@@ -123,58 +157,56 @@ pub fn open_sticky_group(
     app: AppHandle,
 ) -> Result<(), String> {
     let group_label = format!("sticky-group-{folder_id}");
+    // Locate the existing folder first, even if Notes has since moved screens.
+    if let Some(group) = app.get_webview_window(&group_label) {
+        group.show().map_err(|e| e.to_string())?;
+        group.unminimize().map_err(|e| e.to_string())?;
+        group.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     let main = app.get_webview_window("main").ok_or("Main window not found")?;
-    let monitor = main
-        .current_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or("Monitor not found")?;
+    let monitor = main.current_monitor().map_err(|e| e.to_string())?.ok_or("Monitor not found")?;
     let scale = monitor.scale_factor();
-    let monitor_origin = monitor.position();
-    let logical_origin = monitor_origin.to_logical::<f64>(scale);
-    let logical_size = monitor.size().to_logical::<f64>(scale);
-    let group_height = (logical_size.height - 64.0).max(180.0);
-    let existing_group = app.get_webview_window(&group_label);
-    let (x, y) = if let Some(group) = &existing_group {
-        let position = group.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-        (position.x, position.y)
-    } else {
-        let group_count = app
-            .webview_windows()
-            .keys()
-            .filter(|label| label.starts_with("sticky-group-"))
-            .count() as f64;
-        (
-            logical_origin.x + 16.0 + group_count * (STICKY_GROUP_WIDTH + STICKY_GAP),
-            logical_origin.y + 48.0,
-        )
-    };
-
-    let group = if let Some(group) = existing_group {
-        group
-    } else {
+    let group_height = (monitor.size().height as f64 / scale - 64.0).max(180.0);
+    let position = sticky_slot(*monitor.position(), *monitor.size(), scale,
+        LogicalSize::new(STICKY_GROUP_WIDTH, group_height), sticky_count_on_monitor(&app, &monitor, true), false);
+    let group =
         WebviewWindowBuilder::new(
             &app,
             &group_label,
             WebviewUrl::App(format!("index.html?view=sticky-group&folderId={folder_id}").into()),
         )
         .title("Sticky Group")
+        .accept_first_mouse(true)
         .inner_size(STICKY_GROUP_WIDTH, group_height)
-        .position(x, y)
+        .visible(false)
         .decorations(false)
         .transparent(true)
         .content_protected(STICKY_CAPTURE_PROTECTED.load(Ordering::Relaxed))
-        .always_on_top(true)
+        .always_on_top(false)
         .resizable(false)
         .shadow(true)
         .build()
-        .map_err(|e| e.to_string())?
-    };
-    group
-        .set_size(LogicalSize::new(STICKY_GROUP_WIDTH, group_height))
         .map_err(|e| e.to_string())?;
+    group.set_position(position).map_err(|e| e.to_string())?;
     group.show().map_err(|e| e.to_string())?;
+    group.set_focus().map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+// Only the calling group can resize itself. Transparent space must not cover
+// windows beneath a short or collapsed group.
+#[tauri::command]
+pub fn resize_sticky_group(height: f64, window: WebviewWindow) -> Result<(), String> {
+    if !window.label().starts_with("sticky-group-") || !height.is_finite() {
+        return Err("Invalid sticky group size".into());
+    }
+    let monitor = window.current_monitor().map_err(|e| e.to_string())?
+        .ok_or("Monitor not found")?;
+    let max_height = (monitor.size().height as f64 / monitor.scale_factor() - 64.0).max(44.0);
+    window.set_size(LogicalSize::new(STICKY_GROUP_WIDTH, height.clamp(44.0, max_height)))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -345,6 +377,7 @@ fn open_sticky_at_position(
             window.set_position(position).map_err(|e| e.to_string())?;
         }
         window.show().map_err(|e| e.to_string())?;
+        window.unminimize().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
         if drop_position.is_some() {
             let _ = window.eval("const e=document.querySelector('.sticky-shell');if(e){e.style.animation='none';void e.offsetWidth;e.style.animation=''}" );
@@ -365,49 +398,32 @@ fn open_sticky_at_position(
         return Ok(());
     }
 
-    let index = app
-        .webview_windows()
-        .keys()
-        .filter(|label| label.starts_with("sticky-"))
-        .filter(|label| !label.starts_with("sticky-drag-"))
-        .count() as f64;
-    let (mut x, mut y) = (24.0, 48.0 + index * (STICKY_HEIGHT + STICKY_GAP));
-    if let Some(main) = app.get_webview_window("main") {
-        if let Ok(Some(monitor)) = main.current_monitor() {
-            let scale = monitor.scale_factor();
-            let origin = monitor.position().to_logical::<f64>(scale);
-            let size = monitor.size().to_logical::<f64>(scale);
-            let rows = ((size.height - 72.0) / (STICKY_HEIGHT + STICKY_GAP))
-                .floor()
-                .max(1.0);
-            let column = (index / rows).floor();
-            let row = index % rows;
-            x = origin.x + size.width - STICKY_WIDTH - 24.0 - column * (STICKY_WIDTH + STICKY_GAP);
-            y = origin.y + 48.0 + row * (STICKY_HEIGHT + STICKY_GAP);
-        }
-    }
+    let main = app.get_webview_window("main").ok_or("Main window not found")?;
+    let monitor = main.current_monitor().map_err(|e| e.to_string())?.ok_or("Monitor not found")?;
+    let position = drop_position.unwrap_or_else(|| sticky_slot(
+        *monitor.position(), *monitor.size(), monitor.scale_factor(),
+        LogicalSize::new(STICKY_WIDTH, STICKY_HEIGHT), sticky_count_on_monitor(&app, &monitor, false), true,
+    ));
     let window = WebviewWindowBuilder::new(
         &app,
         label,
         WebviewUrl::App(format!("index.html?view=sticky&noteId={note_id}").into()),
     )
     .title("Sticky Note")
+    .accept_first_mouse(true)
     .inner_size(STICKY_WIDTH, STICKY_HEIGHT)
     .min_inner_size(220.0, 140.0)
-    .position(x, y)
     .decorations(false)
     .transparent(true)
     .content_protected(STICKY_CAPTURE_PROTECTED.load(Ordering::Relaxed))
-    .always_on_top(true)
+    .always_on_top(false)
     .resizable(true)
     .shadow(true)
     .visible(false)
     .prevent_overflow_with_margin(LogicalSize::new(12.0, 12.0))
     .build()
     .map_err(|e| e.to_string())?;
-    if let Some(position) = drop_position {
-        window.set_position(position).map_err(|e| e.to_string())?;
-    }
+    window.set_position(position).map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())?;
     if drop_position.is_some() {
@@ -440,12 +456,13 @@ pub fn prepare_sticky(note_id: String, app: AppHandle) -> Result<(), String> {
         WebviewUrl::App(format!("index.html?view=sticky&noteId={note_id}").into()),
     )
     .title("Sticky Note")
+    .accept_first_mouse(true)
     .inner_size(STICKY_WIDTH, STICKY_HEIGHT)
     .min_inner_size(220.0, 140.0)
     .decorations(false)
     .transparent(true)
     .content_protected(STICKY_CAPTURE_PROTECTED.load(Ordering::Relaxed))
-    .always_on_top(true)
+    .always_on_top(false)
     .resizable(true)
     .shadow(true)
     .visible(false)
@@ -676,4 +693,37 @@ pub fn open_teleprompter(
         pin_teleprompter_to_macos_screen(&app, &prompter, screen_name);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    #[test]
+    fn folders_wrap_on_the_same_monitor() {
+        let origin = PhysicalPosition::new(-1920, 0);
+        let size = PhysicalSize::new(1920, 1080);
+        let window = LogicalSize::new(284.0, 1016.0);
+        let first = sticky_slot(origin, size, 1.0, window, 0, false);
+        assert_eq!(sticky_slot(origin, size, 1.0, window, 6, false), first);
+        for index in 0..100 {
+            let p = sticky_slot(origin, size, 1.0, window, index, false);
+            assert!(p.x >= -1920 && p.x + 284 <= 0);
+            assert!(p.y >= 0 && p.y + 1016 <= 1080);
+        }
+    }
+    #[test]
+    fn mixed_dpi_uses_the_target_monitors_physical_origin() {
+        let p = sticky_slot(PhysicalPosition::new(1920, -600), PhysicalSize::new(3024, 1964),
+            2.0, LogicalSize::new(284.0, 918.0), 1, false);
+        assert_eq!(p, PhysicalPosition::new(2536, -504));
+    }
+    #[test]
+    fn standalone_notes_wrap_and_small_screens_remain_reachable() {
+        let origin = PhysicalPosition::new(0, 0);
+        let size = PhysicalSize::new(800, 600);
+        let window = LogicalSize::new(260.0, 180.0);
+        assert_eq!(sticky_slot(origin, size, 1.0, window, 0, true),
+            sticky_slot(origin, size, 1.0, window, 4, true));
+        assert_eq!(sticky_slot(origin, PhysicalSize::new(200, 120), 1.0, window, 100, true), origin);
+    }
 }

@@ -1,6 +1,12 @@
 import { useUIStore, type AppLanguage } from "../stores/uiStore";
 
 const en = {
+  stickyKeepOnTop: "Keep on top",
+  stickyOnTop: "Pinned",
+  stickyPinHint: "Keep above other apps",
+  stickyUnpinHint: "Allow other apps to cover this note",
+  stickyTopError: "Could not change window level. Try again.",
+
   notes: "Notes",
   folders: "Folders",
   newFolder: "New folder",
@@ -128,6 +134,11 @@ const en = {
 type Messages = { [K in keyof typeof en]: string };
 const zhCN: Messages = {
   ...en,
+  stickyKeepOnTop: "置顶",
+  stickyOnTop: "已置顶",
+  stickyPinHint: "保持在其他应用上方",
+  stickyUnpinHint: "允许其他应用覆盖此便签",
+  stickyTopError: "置顶设置失败，请重试。",
   notes: "备忘录",
   folders: "文件夹",
   newFolder: "新建文件夹",
@@ -239,6 +250,11 @@ const zhCN: Messages = {
 };
 const zhTW: Messages = {
   ...zhCN,
+  stickyKeepOnTop: "置頂",
+  stickyOnTop: "已置頂",
+  stickyPinHint: "保持在其他應用程式上方",
+  stickyUnpinHint: "允許其他應用程式覆蓋此便箋",
+  stickyTopError: "置頂設定失敗，請重試。",
   notes: "備忘錄",
   folders: "檔案夾",
   newFolder: "新增檔案夾",
@@ -337,6 +353,11 @@ const zhTW: Messages = {
 };
 const ja: Messages = {
   ...en,
+  stickyKeepOnTop: "最前面",
+  stickyOnTop: "固定中",
+  stickyPinHint: "他のアプリより前面に表示",
+  stickyUnpinHint: "他のアプリの背面に移動できるようにする",
+  stickyTopError: "最前面の設定に失敗しました。再試行してください。",
   notes: "メモ",
   folders: "フォルダ",
   newFolder: "新規フォルダ",
