@@ -119,6 +119,19 @@ svg {
   display: flex;
   position: relative;
 }
+.folder-row .nav {
+  min-width: 0;
+  padding-right: 32px;
+}
+.folder-row .nav > svg {
+  flex-shrink: 0;
+}
+.folder-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .folder-row .row-menu {
   opacity: 0;
 }

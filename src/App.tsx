@@ -570,6 +570,7 @@ function App() {
               onDrop={(event) => dropOrder(event, "folder", f.id)} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setFolderMenu(f.id); }}>
               <button
                 className={folder === f.id && !trash ? "nav active" : "nav"}
+                title={f.name}
                 draggable
                 onDragStart={(event) => {
                   drag.current = { kind: "folder", id: f.id, handled: false, cancelled: false };
@@ -589,7 +590,7 @@ function App() {
                 }}
               >
                 <FolderIcon />
-                {f.name}
+                <span className="folder-name">{f.name}</span>
               </button>
               <button
                 className="row-menu"
