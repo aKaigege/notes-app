@@ -11,7 +11,7 @@ import Link from "@tiptap/extension-link";
 import { tauriNoteRepository as repo } from "../../repositories/noteRepository";
 import { NoteService, documentJson } from "../../services/noteService";
 import { useAutoSave } from "../../hooks/useAutoSave";
-import { readPrompterPreferences, readStickyNoteColor, saveStickyNoteColor, useUIStore, type StickyColor } from "../../stores/uiStore";
+import { readTeleprompterOptions, readStickyNoteColor, saveStickyNoteColor, useUIStore, type StickyColor } from "../../stores/uiStore";
 import { useI18n } from "../../i18n";
 import type { Note } from "../../types/notes";
 import { Reorder, useDragControls } from "motion/react";
@@ -32,16 +32,7 @@ function GroupStickyCard({ note, mini, color, onMini, onColor, onClose, onSaved 
   const saved = useCallback(onSaved, [onSaved]);
   const failed = useCallback((reason: string) => console.error(reason), []);
   const auto = useAutoSave(note, service, saved, failed);
-  const openTeleprompter = () => {
-    const current = readPrompterPreferences();
-    return repo.openTeleprompter(note.id, {
-      fontSize: current.fontSize, lineHeight: current.lineHeight, windowScale: current.windowScale,
-      opacity: current.opacity, alignment: current.alignment, speed: current.speed,
-      voiceFollow: current.scrollMode === "voice",
-      speechLocale: current.speechLanguage === "app" ? locale : current.speechLanguage,
-      hoverPause: current.hoverPause, autoClose: current.autoClose,
-    });
-  };
+  const openTeleprompter = () => repo.openTeleprompter(note.id, readTeleprompterOptions(locale));
   const editor = useEditor({
     extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Link.configure({ openOnClick: false })],
     content: documentJson(note), editable: !mini,

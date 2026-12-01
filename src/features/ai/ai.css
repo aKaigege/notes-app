@@ -39,3 +39,18 @@
 .semantic-hits li { margin: 12px 0; }
 .semantic-hits small { display: block; color: var(--muted); }
 .semantic-hits p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.replay-panel { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; font-size: 12px; }
+.replay-panel > summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.replay-panel p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.replay-panel small { display: block; margin: 6px 0; }
+.replay-panel [role="status"] { display:flex; align-items:center; gap:5px; }
+.replay-current { background:var(--hover); padding:10px; border-radius:8px; }
+.replay-records { padding-left:20px; }
+.replay-records > li { padding:12px 0; border-bottom:1px solid var(--line); }
+.replay-records blockquote { margin:8px 0; padding-left:10px; border-left:2px solid var(--accent); }
+
+.live-settings { display: grid; gap: 8px; }
+.live-settings h3 { margin: 0; }
+.live-settings .live-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.live-settings .live-controls label:first-child { flex: 1 1 180px; }

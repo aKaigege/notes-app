@@ -1,4 +1,5 @@
 import { FolderMenu } from "./components/FolderMenu";
+import { useLiveInterview } from "./features/interview/LiveInterviewSettings";
 import { AISettingsDialog } from "./features/ai/AISettingsDialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -89,6 +90,7 @@ const stickyDragIcon = () => {
 };
 
 function App() {
+  const liveInterview = useLiveInterview();
   const { t, locale } = useI18n();
   const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => {
@@ -1167,7 +1169,7 @@ function App() {
         onClose={() => setBulkDeleteConfirm(false)}
         onConfirm={() => void permanentlyDeleteBulk()}
       />
-      {aiOpen && <AISettingsDialog onClose={() => setAiOpen(false)} />}
+      {aiOpen && <AISettingsDialog liveInterview={liveInterview} onClose={() => setAiOpen(false)} />}
       {appearanceOpen && (
         <AppearancePanel onClose={() => setAppearanceOpen(false)} />
       )}

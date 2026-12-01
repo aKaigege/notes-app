@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { TeleprompterOptions } from "../repositories/noteRepository";
 
 export type Theme = "system" | "light" | "dark";
 export type MotionPreference = "system" | "reduce" | "full";
@@ -116,6 +117,11 @@ export const readPrompterPreferences = () => ({
   hoverPause: boolean("prompterHoverPause", defaults.prompterHoverPause),
   autoClose: boolean("prompterAutoClose", defaults.prompterAutoClose),
 });
+
+export function readTeleprompterOptions(locale: Exclude<AppLanguage, "system">): TeleprompterOptions {
+  const { scrollMode, speechLanguage, ...options } = readPrompterPreferences();
+  return { ...options, voiceFollow: scrollMode === "voice", speechLocale: speechLanguage === "app" ? locale : speechLanguage };
+}
 
 export const useUIStore = create<UI>((set) => ({
   theme: (read("theme") as Theme) || defaults.theme,

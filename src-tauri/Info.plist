@@ -5,7 +5,7 @@
   <key>NSPrefersDisplaySafeAreaCompatibilityMode</key>
   <false/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Voice-follow scrolling uses the microphone to keep the teleprompter aligned with your reading.</string>
+  <string>Cuepin uses the microphone for voice-follow scrolling and when you start a live caption microphone test.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Speech recognition matches your reading position with the teleprompter text.</string>
 </dict>

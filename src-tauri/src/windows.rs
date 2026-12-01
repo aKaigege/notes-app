@@ -695,6 +695,57 @@ pub fn open_teleprompter(
     Ok(())
 }
 
+pub(crate) fn open_interview_overlay(
+    app: &AppHandle, source: &WebviewWindow, view: crate::interview_overlays::Overlay,
+) -> Result<WebviewWindow, String> {
+    use crate::interview_overlays::Overlay;
+    let monitor = source.current_monitor().map_err(|error| error.to_string())?
+        .or(app.primary_monitor().map_err(|error| error.to_string())?)
+        .ok_or("No display is available")?;
+    let scale = monitor.scale_factor();
+    let (desired_width, height) = match view {
+        Overlay::Caption => (560.0_f64, 72.0_f64),
+        Overlay::Choices => (288.0, 268.0),
+        Overlay::Script => (440.0, 220.0),
+    };
+    let width = desired_width.min(f64::from(monitor.size().width) / scale);
+    let origin = monitor.position();
+    let safe_top = macos_notch_geometry(app, monitor.name().cloned()).safe_top;
+    let top = safe_top.max(28.0 * scale) + 6.0 * scale;
+    let y = match view {
+        Overlay::Choices => 0.0,
+        Overlay::Caption => top,
+        Overlay::Script => top + 82.0 * scale,
+    };
+    let position = if view == Overlay::Choices {
+        let work = monitor.work_area();
+        PhysicalPosition::new(
+            work.position.x + (f64::from(work.size.width) - (width + 14.0) * scale).max(0.0).round() as i32,
+            work.position.y + (f64::from(work.size.height) - (height + 14.0) * scale).max(0.0).round() as i32,
+        )
+    } else {
+        PhysicalPosition::new(
+            origin.x + ((f64::from(monitor.size().width) - width * scale) / 2.0).round() as i32,
+            origin.y + y.round() as i32,
+        )
+    };
+    let window = WebviewWindowBuilder::new(
+        app, view.label(), WebviewUrl::App(format!("index.html?view=interview-overlay&kind={}", view.name()).into()),
+    ).title(match view { Overlay::Caption => "Live Captions", Overlay::Choices => "Interview Answers", Overlay::Script => "Interview Teleprompter" })
+        .inner_size(width, height)
+        .decorations(false)
+        .transparent(true)
+        .resizable(false)
+        .shadow(false)
+        .always_on_top(true)
+        .focused(false)
+        .content_protected(PROMPTER_CAPTURE_PROTECTED.load(Ordering::Relaxed))
+        .visible(false)
+        .build().map_err(|error| error.to_string())?;
+    window.set_position(position).map_err(|error| error.to_string())?;
+    Ok(window)
+}
+
 #[cfg(test)]
 mod placement_tests {
     use super::*;

@@ -5,6 +5,8 @@ fn main() {
         let output = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set"));
         let source = PathBuf::from("src/macos/NativeTeleprompter.swift");
         let library = output.join("libnotes_native_teleprompter.a");
+        let interview_source = PathBuf::from("src/macos/LiveInterview.swift");
+        println!("cargo:rerun-if-changed={}", interview_source.display());
         let ai_source = PathBuf::from("src/macos/NativeMetadataAI.swift");
         println!("cargo:rerun-if-changed={}", ai_source.display());
         println!("cargo:rerun-if-changed={}", source.display());
@@ -12,6 +14,7 @@ fn main() {
             .args(["swiftc", "-parse-as-library", "-emit-library", "-static"])
             .arg(&source)
             .arg(&ai_source)
+            .arg(&interview_source)
             .args(["-o"])
             .arg(&library)
             .env("CLANG_MODULE_CACHE_PATH", output.join("clang-module-cache"))
@@ -27,6 +30,8 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=QuartzCore");
         println!("cargo:rustc-link-lib=framework=Speech");
+        println!("cargo:rustc-link-lib=framework=CoreMedia");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         println!("cargo:rustc-link-arg=-Wl,-weak_framework,FoundationModels");
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");

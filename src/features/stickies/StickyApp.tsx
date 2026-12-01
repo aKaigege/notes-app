@@ -18,7 +18,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { tauriNoteRepository as repo } from "../../repositories/noteRepository";
 import { NoteService, documentJson } from "../../services/noteService";
 import { useAutoSave } from "../../hooks/useAutoSave";
-import { readPrompterPreferences, readSavedStickyNoteColor, readStickyNoteColor, saveStickyNoteColor, useUIStore } from "../../stores/uiStore";
+import { readTeleprompterOptions, readSavedStickyNoteColor, readStickyNoteColor, saveStickyNoteColor, useUIStore } from "../../stores/uiStore";
 import type { Note } from "../../types/notes";
 import { useI18n } from "../../i18n";
 import { StickyTopButton } from "./StickyTopButton";
@@ -226,19 +226,7 @@ function StickyEditor({
             <button
               onClick={async () => {
                 await auto.flush();
-                const current = readPrompterPreferences();
-                await repo.openTeleprompter(note.id, {
-                  fontSize: current.fontSize,
-                  lineHeight: current.lineHeight,
-                  windowScale: current.windowScale,
-                  opacity: current.opacity,
-                  alignment: current.alignment,
-                  speed: current.speed,
-                  voiceFollow: current.scrollMode === "voice",
-                  speechLocale: current.speechLanguage === "app" ? locale : current.speechLanguage,
-                  hoverPause: current.hoverPause,
-                  autoClose: current.autoClose,
-                });
+                await repo.openTeleprompter(note.id, readTeleprompterOptions(locale));
               }}
               title="Open teleprompter"
             >

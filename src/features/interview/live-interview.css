@@ -1,0 +1,36 @@
+.live-caption,
+.live-script {
+  box-sizing: border-box;
+  height: 100vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  border: 1px solid #54545a;
+  background: rgba(22, 22, 25, .94);
+  color: #fff;
+  font: 600 19px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.live-caption { padding: 10px 16px; scrollbar-width: none; }
+.live-choice-list { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; height: 100vh; }
+.live-choice.sticky-shell {
+  width: 100%;
+  height: 84px;
+  flex: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+.live-choice .sticky-bar { cursor: inherit; padding-inline: 12px; gap: 8px; }
+.live-choice-countdown { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
+.live-choice-preview { margin: 5px 12px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 1.35; }
+.live-choice:hover { filter: brightness(1.08); }
+.live-choice:focus-visible { outline: 2px solid #372609; outline-offset: -3px; }
+.live-script { padding: 0 12px 10px; }
+.live-script header { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; padding: 6px 0; background: #19191c; }
+.live-script h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 650; }
+.live-script button { background: transparent; border: 0; color: inherit; cursor: pointer; }
+.live-script p { margin: 0; white-space: pre-wrap; font-weight: 400; }
+.live-overlay-error { display: block; color: #fff; background: #652b1d; padding: 3px 6px; }

@@ -1,3 +1,5 @@
+import { LiveInterviewSettings, type useLiveInterview } from "../interview/LiveInterviewSettings";
+import { InterviewReplay } from "../interview/InterviewReplay";
 import { SemanticIndexPanel } from "../search/SemanticIndexPanel";
 import { AIModelSelect } from "./AIModelSelect";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +9,7 @@ import { providerName, savedKey, modelField, selectedModel, hasCloudConsent } fr
 import { useI18n } from "../../i18n";
 import "../metadata/metadata.css";
 import "./ai.css";
-export function AISettingsDialog({ onClose }: { onClose: () => void }) {
+export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => void; liveInterview?: ReturnType<typeof useLiveInterview> }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useState<AISettings | null>(null);
@@ -73,6 +75,8 @@ export function AISettingsDialog({ onClose }: { onClose: () => void }) {
         </>}
         <label className="ai-consent"><input type="checkbox" checked={Boolean(config.googleEmbeddingConsent)} onChange={event => setConfig({ ...config, googleEmbeddingConsent: event.target.checked })}/>{t("semanticConsent")}</label>
         <SemanticIndexPanel allowed={Boolean(settings.config.googleEmbeddingConsent && config.googleEmbeddingConsent)} hasGoogleKey={settings.googleKeySaved} onSaveConsent={() => void save(false)} consentPending={Boolean(config.googleEmbeddingConsent && !settings.config.googleEmbeddingConsent)} />
+        {liveInterview && <LiveInterviewSettings controls={liveInterview} />}
+        <InterviewReplay hasGoogleKey={settings.googleKeySaved} embeddingAllowed={Boolean(settings.config.googleEmbeddingConsent && config.googleEmbeddingConsent)} defaultModel={config.googleModel} />
         <label>{t("aiPrompt")}<textarea className="ai-prompt-preview" rows={10} readOnly value={settings.activePrompt ?? ""} aria-describedby="ai-prompt-hint" /></label>
         <small id="ai-prompt-hint">{t("aiPromptHint")}</small>
       </fieldset>}

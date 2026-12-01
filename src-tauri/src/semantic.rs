@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 pub const MODEL: &str = "gemini-embedding-2";
@@ -57,10 +57,10 @@ struct Progress {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
-    note_id: String,
-    title: String,
-    preview: String,
-    score: f32,
+    pub(crate) note_id: String,
+    pub(crate) title: String,
+    pub(crate) preview: String,
+    pub(crate) score: f32,
     matched_text: String,
 }
 fn sources(app: &AppHandle) -> Result<Vec<Source>, String> {
@@ -300,24 +300,68 @@ fn combine_scores(intent: Option<f32>, answer: Option<f32>) -> f32 {
         _ => 0.0,
     }
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchReport {
+    hits: Vec<Hit>,
+    embedding_ms: f64,
+    local_ms: f64,
+    total_ms: f64,
+    valid_entries: usize,
+}
 #[tauri::command]
 pub async fn search_semantic_index(
     app: AppHandle,
     window: WebviewWindow,
     query: String,
 ) -> Result<Vec<Hit>, String> {
+    Ok(search_semantic_index_detailed(app, window, query)
+        .await?
+        .hits)
+}
+#[tauri::command]
+pub async fn search_semantic_index_detailed(
+    app: AppHandle,
+    window: WebviewWindow,
+    query: String,
+) -> Result<SearchReport, String> {
     ai::ensure_main(&window)?;
+    search_index(&app, query).await
+}
+
+pub(crate) async fn search_for_interview(app: &AppHandle, query: String) -> Result<Vec<Hit>, String> {
+    if !ai::config(app)?.google_embedding_consent {
+        return Ok(Vec::new());
+    }
+    let has_entries = {
+        let db = app.state::<Database>();
+        let connection = db.0.lock().map_err(|error| error.to_string())?;
+        connection.query_row(&format!("SELECT EXISTS ({SEARCH_SQL})"), params![MODEL, DIMENSIONS, PIPELINE], |row| row.get::<_, bool>(0))
+            .map_err(|error| error.to_string())?
+    };
+    if !has_entries {
+        return Ok(Vec::new());
+    }
+    Ok(search_index(app, query).await?.hits)
+}
+
+async fn search_index(app: &AppHandle, query: String) -> Result<SearchReport, String> {
+    let total_start = Instant::now();
     let query = query.trim();
     if query.is_empty() || query.chars().count() > 2000 {
         return Err("Enter a question of 1–2000 characters".into());
     }
-    let key = authorized(&app)?;
+    let key = authorized(app)?;
+    let embedding_start = Instant::now();
     let vector = embed(
         &client()?,
         &key,
         &format!("task: question answering | query: {query}"),
     )
     .await?;
+    let embedding_ms = embedding_start.elapsed().as_secs_f64() * 1000.0;
+    let local_start = Instant::now();
+    let mut valid_entries = 0;
     let db = app.state::<Database>();
     let c = db.0.lock().map_err(|e| e.to_string())?;
     let mut stmt = c.prepare(SEARCH_SQL).map_err(|e| e.to_string())?;
@@ -335,6 +379,7 @@ pub async fn search_semantic_index(
         .map_err(|e| e.to_string())?;
     let mut grouped: HashMap<String, (Hit, Option<f32>, Option<f32>)> = HashMap::new();
     for row in rows {
+        valid_entries += 1;
         let (id, title, text, kind, matched, blob) = row.map_err(|e| e.to_string())?;
         let values = decode(&blob)?;
         let score = vector.iter().zip(values).map(|(a, b)| a * b).sum::<f32>();
@@ -373,7 +418,13 @@ pub async fn search_semantic_index(
             .then_with(|| a.note_id.cmp(&b.note_id))
     });
     hits.truncate(3);
-    Ok(hits)
+    Ok(SearchReport {
+        hits,
+        embedding_ms,
+        local_ms: local_start.elapsed().as_secs_f64() * 1000.0,
+        total_ms: total_start.elapsed().as_secs_f64() * 1000.0,
+        valid_entries,
+    })
 }
 #[cfg(test)]
 mod tests {

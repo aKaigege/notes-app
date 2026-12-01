@@ -7,6 +7,11 @@ mod metadata;
 mod ai;
 mod ai_models;
 mod semantic;
+mod interview;
+mod live_interview;
+mod interview_overlays;
+#[cfg(target_os = "macos")]
+mod google_speech;
 mod windows;
 
 use notes::Database;
@@ -219,6 +224,7 @@ pub fn run() {
             app.manage(Database::open(data_dir.join("notes.sqlite3"))?);
             app.manage(ai::AIState::default());
             app.manage(semantic::SemanticState::default());
+            app.manage(interview_overlays::InterviewOverlays::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -227,6 +233,16 @@ pub fn run() {
             semantic::rebuild_semantic_index,
             semantic::cancel_semantic_index,
             semantic::search_semantic_index,
+            semantic::search_semantic_index_detailed,
+            interview::analyze_interview_turn,
+            interview_overlays::present_interview_overlay,
+            interview_overlays::get_interview_overlay,
+            interview_overlays::choose_interview_answer,
+            live_interview::start_live_interview_capture,
+            live_interview::stop_live_interview_capture,
+            live_interview::match_live_interview,
+            live_interview::stream_live_interview_answer,
+            live_interview::cancel_live_interview_answer,
             ai::get_ai_settings,
             ai::save_ai_settings,
             ai::remove_ai_key,

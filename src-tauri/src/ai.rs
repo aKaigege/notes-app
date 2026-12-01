@@ -34,7 +34,7 @@ pub struct AIConfig {
     provider: Provider,
     #[serde(default)]
     cloud_consent_providers: Vec<Provider>,
-    google_model: String,
+    pub(crate) google_model: String,
     openai_model: String,
     #[serde(default)]
     claude_model: String,
