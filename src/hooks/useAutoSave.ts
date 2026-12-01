@@ -18,12 +18,15 @@ export function useAutoSave(
     pending.current = null;
     setState("saved");
   }, [note?.id]);
+  useEffect(() => {
+    if (note && active.current?.id === note.id && note.version > active.current.version) active.current = note;
+  }, [note]);
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const work = pending.current;
     const current = active.current;
-    if (!work || !current) return;
+    if (!work || !current) return current;
     pending.current = null;
     setState("saving");
     try {
@@ -31,10 +34,12 @@ export function useAutoSave(
       active.current = saved;
       onSaved(saved);
       setState("saved");
+      return saved;
     } catch (e) {
       pending.current = work;
       setState("error");
       onError(String(e));
+      return null;
     }
   }, [service, onSaved, onError]);
   const schedule = useCallback(

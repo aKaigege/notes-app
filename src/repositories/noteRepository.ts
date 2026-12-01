@@ -1,3 +1,4 @@
+import type { MetadataFields, NoteMetadata } from "../types/metadata";
 import { invoke } from "@tauri-apps/api/core";
 import type { Bootstrap, Folder, Note, NotePatch, NoteQuery } from "../types/notes";
 
@@ -5,6 +6,8 @@ type StickyDropPosition = { x: number; y: number };
 export type TeleprompterOptions = { fontSize:number; lineHeight:number; windowScale:number; opacity:number; alignment:"left"|"center"|"justify"; speed:number; voiceFollow:boolean; speechLocale:string; hoverPause:boolean; autoClose:boolean };
 
 export interface NoteRepository {
+  getMetadata(id:string):Promise<NoteMetadata>;
+  updateMetadata(id:string,fields:MetadataFields,version:number):Promise<NoteMetadata>;
   bootstrap(): Promise<Bootstrap>; list(query:NoteQuery):Promise<Note[]>; getById(id:string):Promise<Note|null>;
   create(folderId?:string):Promise<Note>; update(id:string,patch:NotePatch):Promise<Note>;
   reorderFolders(folderIds:string[]):Promise<void>;
@@ -24,6 +27,8 @@ export interface NoteRepository {
   openTeleprompter(id:string,options?:TeleprompterOptions):Promise<void>;
 }
 export const tauriNoteRepository: NoteRepository = {
+  getMetadata:(id)=>invoke("get_note_metadata",{id}),
+  updateMetadata:(id,fields,version)=>invoke("update_note_metadata",{id,fields,version}),
   bootstrap:()=>invoke("bootstrap"), list:(query)=>invoke("list_notes",{query}), getById:(id)=>invoke("get_note",{id}),
   create:(folderId)=>invoke("create_note",{folderId}), update:(id,patch)=>invoke("update_note",{id,patch}),
   reorderFolders:(folderIds)=>invoke("reorder_folders",{folderIds}),

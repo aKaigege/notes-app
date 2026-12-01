@@ -3,6 +3,10 @@ mod macos_drag;
 #[cfg(target_os = "macos")]
 mod macos_teleprompter;
 mod notes;
+mod metadata;
+mod ai;
+mod ai_models;
+mod semantic;
 mod windows;
 
 use notes::Database;
@@ -213,10 +217,23 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             app.manage(Database::open(data_dir.join("notes.sqlite3"))?);
+            app.manage(ai::AIState::default());
+            app.manage(semantic::SemanticState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ai_models::list_ai_models,
+            semantic::get_semantic_index_status,
+            semantic::rebuild_semantic_index,
+            semantic::cancel_semantic_index,
+            semantic::search_semantic_index,
+            ai::get_ai_settings,
+            ai::save_ai_settings,
+            ai::remove_ai_key,
+            ai::generate_note_metadata,
             notes::bootstrap,
+            metadata::get_note_metadata,
+            metadata::update_note_metadata,
             notes::list_notes,
             notes::reorder_notes,
             notes::reorder_folders,

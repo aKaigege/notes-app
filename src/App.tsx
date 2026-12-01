@@ -1,15 +1,15 @@
+import { FolderMenu } from "./components/FolderMenu";
+import { AISettingsDialog } from "./features/ai/AISettingsDialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
+  Sparkles,
   Folder as FolderIcon,
   Plus,
   Search,
   Trash2,
   Settings2,
   Pin,
-  Moon,
-  Sun,
-  Monitor,
   ChevronDown,
   MoreHorizontal,
   Pencil,
@@ -21,9 +21,13 @@ import {
 } from "lucide-react";
 import { tauriNoteRepository as repo } from "./repositories/noteRepository";
 import { reorder } from "./services/reorder";
-import { NoteService } from "./services/noteService";
+import { NoteService, applySavedNote } from "./services/noteService";
 import type { Folder, Note, NoteQuery } from "./types/notes";
-import { readPrompterPreferences, readSavedStickyNoteColor, useUIStore } from "./stores/uiStore";
+import {
+  readPrompterPreferences,
+  readSavedStickyNoteColor,
+  useUIStore,
+} from "./stores/uiStore";
 import { NoteEditor } from "./features/editor/NoteEditor";
 import { AppearancePanel } from "./features/settings/AppearancePanel";
 import {
@@ -86,11 +90,25 @@ const stickyDragIcon = () => {
 
 function App() {
   const { t, locale } = useI18n();
+  const [aiOpen, setAiOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setAiOpen(true);
+    addEventListener("ai:open-settings", open);
+    return () => removeEventListener("ai:open-settings", open);
+  }, []);
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
-  const drag = useRef<{ kind: "folder" | "note"; id: string; handled: boolean; cancelled: boolean } | null>(null);
-  const [dropHint, setDropHint] = useState<{ id: string; after: boolean } | null>(null);
+  const drag = useRef<{
+    kind: "folder" | "note";
+    id: string;
+    handled: boolean;
+    cancelled: boolean;
+  } | null>(null);
+  const [dropHint, setDropHint] = useState<{
+    id: string;
+    after: boolean;
+  } | null>(null);
   const orderBusy = useRef(false);
   const stickyPrepare = useRef<Promise<void> | null>(null);
   const stickyDragImage = useRef<HTMLCanvasElement | null>(null);
@@ -103,8 +121,12 @@ function App() {
     [sort, setSort] = useState<NoteQuery["sort"]>(() => {
       try {
         const saved = localStorage.getItem("notes-list-sort");
-        return ["updated", "created", "title", "manual"].includes(saved ?? "") ? saved as NoteQuery["sort"] : "updated";
-      } catch { return "updated"; }
+        return ["updated", "created", "title", "manual"].includes(saved ?? "")
+          ? (saved as NoteQuery["sort"])
+          : "updated";
+      } catch {
+        return "updated";
+      }
     }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -138,7 +160,11 @@ function App() {
     protectPrompterCapture,
   } = useUIStore();
   useEffect(() => {
-    try { localStorage.setItem("notes-list-sort", sort ?? "updated"); } catch { /* Sorting remains usable without preferences storage. */ }
+    try {
+      localStorage.setItem("notes-list-sort", sort ?? "updated");
+    } catch {
+      /* Sorting remains usable without preferences storage. */
+    }
   }, [sort]);
   const current = notes.find((n) => n.id === selected) || null;
   const query = useMemo(
@@ -182,21 +208,34 @@ function App() {
         setSort("manual");
         void load({ ...query, sort: "manual" });
       }
-    }).then((unlisten) => { stop = unlisten; });
+    }).then((unlisten) => {
+      stop = unlisten;
+    });
     return () => stop?.();
   }, [folder, load, query]);
   useEffect(() => {
     let stop: (() => void) | undefined;
     void listen("sticky:color-changed", () => {
       setStickyColorRevision((value) => value + 1);
-    }).then((unlisten) => { stop = unlisten; });
+    }).then((unlisten) => {
+      stop = unlisten;
+    });
     return () => stop?.();
   }, []);
   useEffect(() => {
     void Promise.all([
-      invoke("set_capture_protection", { target: "main", protected: protectMainCapture }),
-      invoke("set_capture_protection", { target: "sticky", protected: protectStickyCapture }),
-      invoke("set_capture_protection", { target: "prompter", protected: protectPrompterCapture }),
+      invoke("set_capture_protection", {
+        target: "main",
+        protected: protectMainCapture,
+      }),
+      invoke("set_capture_protection", {
+        target: "sticky",
+        protected: protectStickyCapture,
+      }),
+      invoke("set_capture_protection", {
+        target: "prompter",
+        protected: protectPrompterCapture,
+      }),
     ]).catch((reason) => setError(errorText(reason)));
   }, [protectMainCapture, protectStickyCapture, protectPrompterCapture]);
   useEffect(() => {
@@ -214,10 +253,11 @@ function App() {
   }, [theme]);
   useEffect(() => {
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    const apply = () => document.documentElement.classList.toggle(
-      "reduce-motion",
-      motion === "reduce" || (motion === "system" && reduced.matches),
-    );
+    const apply = () =>
+      document.documentElement.classList.toggle(
+        "reduce-motion",
+        motion === "reduce" || (motion === "system" && reduced.matches),
+      );
     apply();
     reduced.addEventListener("change", apply);
     return () => reduced.removeEventListener("change", apply);
@@ -258,8 +298,10 @@ function App() {
   useEffect(() => {
     let disposed = false;
     const stops: Array<() => void> = [];
-    const retain = (stop: () => void) => disposed ? stop() : stops.push(stop);
-    void listen("menu:new-note", () => { void createNote(); }).then(retain);
+    const retain = (stop: () => void) => (disposed ? stop() : stops.push(stop));
+    void listen("menu:new-note", () => {
+      void createNote();
+    }).then(retain);
     void listen("menu:new-sticky", () => {
       void (async () => {
         try {
@@ -273,7 +315,9 @@ function App() {
         }
       })();
     }).then(retain);
-    void listen("menu:new-folder", () => setFolderDialog({ kind: "create" })).then(retain);
+    void listen("menu:new-folder", () =>
+      setFolderDialog({ kind: "create" }),
+    ).then(retain);
     void listen("menu:find", () => {
       const input = document.querySelector<HTMLInputElement>("#note-search");
       input?.focus();
@@ -282,23 +326,31 @@ function App() {
     void listen("menu:settings", () => setAppearanceOpen(true)).then(retain);
     void listen("menu:open-sticky", () => {
       if (!current || trash) return;
-      void repo.openSticky(current.id).catch((reason) => setError(errorText(reason)));
+      void repo
+        .openSticky(current.id)
+        .catch((reason) => setError(errorText(reason)));
     }).then(retain);
     void listen("menu:open-prompter", () => {
-      if (!current || trash || current.plainText.split(/\r?\n/).length < 2) return;
+      if (!current || trash || current.plainText.split(/\r?\n/).length < 2)
+        return;
       const settings = readPrompterPreferences();
-      void repo.openTeleprompter(current.id, {
-        fontSize: settings.fontSize,
-        lineHeight: settings.lineHeight,
-        windowScale: settings.windowScale,
-        opacity: settings.opacity,
-        alignment: settings.alignment,
-        speed: settings.speed,
-        voiceFollow: settings.scrollMode === "voice",
-        speechLocale: settings.speechLanguage === "app" ? locale : settings.speechLanguage,
-        hoverPause: settings.hoverPause,
-        autoClose: settings.autoClose,
-      }).catch((reason) => setError(errorText(reason)));
+      void repo
+        .openTeleprompter(current.id, {
+          fontSize: settings.fontSize,
+          lineHeight: settings.lineHeight,
+          windowScale: settings.windowScale,
+          opacity: settings.opacity,
+          alignment: settings.alignment,
+          speed: settings.speed,
+          voiceFollow: settings.scrollMode === "voice",
+          speechLocale:
+            settings.speechLanguage === "app"
+              ? locale
+              : settings.speechLanguage,
+          hoverPause: settings.hoverPause,
+          autoClose: settings.autoClose,
+        })
+        .catch((reason) => setError(errorText(reason)));
     }).then(retain);
     void listen("menu:pin-note", () => {
       if (!current || trash) return;
@@ -370,7 +422,7 @@ function App() {
         isPinned: patch.isPinned ?? n.isPinned,
         version: n.version,
       });
-      setNotes((v) => v.map((x) => (x.id === updated.id ? updated : x)));
+      setNotes((v) => applySavedNote(v, updated, query));
       setNoteMenu(null);
       if (folder && updated.folderId !== folder) await load();
     } catch (e) {
@@ -427,28 +479,43 @@ function App() {
       setBulkBusy(false);
     }
   };
-  const moveBulkNotes = () => void runBulkAction((note) => repo.update(note.id, {
-    title: note.title,
-    contentJson: note.contentJson,
-    plainText: note.plainText,
-    folderId: bulkFolderId || null,
-    isPinned: note.isPinned,
-    version: note.version,
-  }));
+  const moveBulkNotes = () =>
+    void runBulkAction((note) =>
+      repo.update(note.id, {
+        title: note.title,
+        contentJson: note.contentJson,
+        plainText: note.plainText,
+        folderId: bulkFolderId || null,
+        isPinned: note.isPinned,
+        version: note.version,
+      }),
+    );
   const permanentlyDeleteBulk = async () => {
     setBulkDeleteConfirm(false);
     await runBulkAction((note) => repo.deletePermanently(note.id));
   };
   const openFolderAsStickies = async (folderId: string) => {
     try {
-      const folderNotes = await repo.list({ folderId, trash: false, sort: "updated" });
-      await repo.openStickyGroup(folderId, folderNotes.map((note) => note.id));
+      const folderNotes = await repo.list({
+        folderId,
+        trash: false,
+        sort: "updated",
+      });
+      await repo.openStickyGroup(
+        folderId,
+        folderNotes.map((note) => note.id),
+      );
       setFolderMenu(null);
     } catch (e) {
       setError(errorText(e));
     }
   };
-  const saveOrder = async (kind: "folder" | "note", source: string, target: string, after = false) => {
+  const saveOrder = async (
+    kind: "folder" | "note",
+    source: string,
+    target: string,
+    after = false,
+  ) => {
     if (orderBusy.current || source === target) return;
     if (kind === "note" && (trash || search || bulkMode)) return;
     orderBusy.current = true;
@@ -462,31 +529,63 @@ function App() {
         const to = notes.find((item) => item.id === target);
         if (!from || !to || from.isPinned !== to.isPinned) return;
         const ordered = reorder(notes, source, target, after);
-        await repo.reorderNotes(folder ?? "", ordered.map((item) => item.id));
+        await repo.reorderNotes(
+          folder ?? "",
+          ordered.map((item) => item.id),
+        );
         setSort("manual");
         await load({ ...query, sort: "manual" });
       }
-    } catch (reason) { setError(errorText(reason)); }
-    finally { orderBusy.current = false; }
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      orderBusy.current = false;
+    }
   };
-  const dragOver = (event: React.DragEvent, kind: "folder" | "note", id: string) => {
-    if (drag.current?.kind !== kind || (kind === "note" && (trash || search || bulkMode))) return;
+  const dragOver = (
+    event: React.DragEvent,
+    kind: "folder" | "note",
+    id: string,
+  ) => {
+    if (
+      drag.current?.kind !== kind ||
+      (kind === "note" && (trash || search || bulkMode))
+    )
+      return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     const bounds = event.currentTarget.getBoundingClientRect();
     setDropHint({ id, after: event.clientY > bounds.top + bounds.height / 2 });
   };
-  const dropOrder = (event: React.DragEvent, kind: "folder" | "note", target: string) => {
+  const dropOrder = (
+    event: React.DragEvent,
+    kind: "folder" | "note",
+    target: string,
+  ) => {
     if (drag.current?.kind !== kind) return;
     event.preventDefault();
     event.stopPropagation();
     drag.current.handled = true;
     const bounds = event.currentTarget.getBoundingClientRect();
-    void saveOrder(kind, drag.current.id, target, event.clientY > bounds.top + bounds.height / 2);
+    void saveOrder(
+      kind,
+      drag.current.id,
+      target,
+      event.clientY > bounds.top + bounds.height / 2,
+    );
     setDropHint(null);
   };
-  const keyboardOrder = (event: React.KeyboardEvent, kind: "folder" | "note", id: string) => {
-    if (!event.altKey || !event.shiftKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  const keyboardOrder = (
+    event: React.KeyboardEvent,
+    kind: "folder" | "note",
+    id: string,
+  ) => {
+    if (
+      !event.altKey ||
+      !event.shiftKey ||
+      !["ArrowUp", "ArrowDown"].includes(event.key)
+    )
+      return;
     event.preventDefault();
     const items = kind === "folder" ? folders : notes;
     const index = items.findIndex((item) => item.id === id);
@@ -517,7 +616,12 @@ function App() {
   };
   const startWindowDrag = (e: React.MouseEvent<HTMLElement>) => {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button, input, select, textarea, a, [contenteditable='true']")) return;
+    if (
+      (e.target as HTMLElement).closest(
+        "button, input, select, textarea, a, [contenteditable='true']",
+      )
+    )
+      return;
     e.preventDefault();
     const appWindow = getCurrentWindow();
     void (
@@ -526,12 +630,20 @@ function App() {
   };
   return (
     <main
-      onDragOver={(event) => { if (drag.current) event.preventDefault(); }}
+      onDragOver={(event) => {
+        if (drag.current) event.preventDefault();
+      }}
       onDrop={(event) => {
-        if (drag.current) { event.preventDefault(); drag.current.handled = true; }
+        if (drag.current) {
+          event.preventDefault();
+          drag.current.handled = true;
+        }
         setDropHint(null);
       }}
-      onKeyDownCapture={(event) => { if (event.key === "Escape" && drag.current) drag.current.cancelled = true; }}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Escape" && drag.current)
+          drag.current.cancelled = true;
+      }}
       className="app-shell"
       onContextMenu={(e) => e.preventDefault()}
       style={
@@ -542,7 +654,10 @@ function App() {
       }
     >
       <aside className="sidebar" aria-label={t("folders")}>
-        <div className="sidebar-title window-drag-region" onMouseDown={startWindowDrag}>
+        <div
+          className="sidebar-title window-drag-region"
+          onMouseDown={startWindowDrag}
+        >
           <strong>{t("notes")}</strong>
           <button
             className="icon"
@@ -564,20 +679,45 @@ function App() {
             {t("allNotes")}
           </button>
           {folders.map((f) => (
-            <div className="folder-row" key={f.id}
-              data-drop-edge={dropHint?.id === f.id ? (dropHint.after ? "after" : "before") : undefined}
+            <div
+              className="folder-row"
+              key={f.id}
+              data-drop-edge={
+                dropHint?.id === f.id
+                  ? dropHint.after
+                    ? "after"
+                    : "before"
+                  : undefined
+              }
               onDragOver={(event) => dragOver(event, "folder", f.id)}
-              onDrop={(event) => dropOrder(event, "folder", f.id)} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setFolderMenu(f.id); }}>
+              onDrop={(event) => dropOrder(event, "folder", f.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setFolderMenu(f.id);
+              }}
+            >
               <button
                 className={folder === f.id && !trash ? "nav active" : "nav"}
                 title={f.name}
                 draggable
                 onDragStart={(event) => {
-                  drag.current = { kind: "folder", id: f.id, handled: false, cancelled: false };
+                  drag.current = {
+                    kind: "folder",
+                    id: f.id,
+                    handled: false,
+                    cancelled: false,
+                  };
                   event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("application/x-notes-app-folder", f.id);
+                  event.dataTransfer.setData(
+                    "application/x-notes-app-folder",
+                    f.id,
+                  );
                 }}
-                onDragEnd={() => { drag.current = null; setDropHint(null); }}
+                onDragEnd={() => {
+                  drag.current = null;
+                  setDropHint(null);
+                }}
                 onKeyDown={(event) => keyboardOrder(event, "folder", f.id)}
                 aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
                 onDoubleClick={() =>
@@ -604,7 +744,7 @@ function App() {
                 <MoreHorizontal />
               </button>
               {folderMenu === f.id && (
-                <div className="folder-menu" role="menu">
+                <FolderMenu onClose={() => setFolderMenu(null)}>
                   <button
                     role="menuitem"
                     onClick={() => void openFolderAsStickies(f.id)}
@@ -631,7 +771,7 @@ function App() {
                     <Trash2 />
                     {t("delete")}
                   </button>
-                </div>
+                </FolderMenu>
               )}
             </div>
           ))}
@@ -646,17 +786,33 @@ function App() {
             {t("recentlyDeleted")}
           </button>
         </nav>
-        <button className="theme" onClick={() => setAppearanceOpen(true)} aria-label={t("openAppearance")}>
-          <Settings2 />
-          <span>{t("appearance")}</span>
-          {theme === "dark" ? (
-            <Moon />
-          ) : theme === "light" ? (
-            <Sun />
-          ) : (
-            <Monitor />
-          )}
-        </button>
+        <div className="sidebar-footer">
+          <button
+            className="theme"
+            onClick={() => setAppearanceOpen(true)}
+            aria-label={t("openAppearance")}
+          >
+            <Settings2 />
+            <span>{t("appearance")}</span>
+            {/* {theme === "dark" ? (
+              <Moon />
+            ) : theme === "light" ? (
+              <Sun />
+            ) : (
+              <Monitor />
+            )} */}
+          </button>
+          <button
+            type="button"
+            className="ai-launcher"
+            aria-label={t("aiSettings")}
+            title={t("aiSettings")}
+            onClick={() => setAiOpen(true)}
+          >
+            <Sparkles />
+            <span>AI</span>
+          </button>
+        </div>
       </aside>
       <div className="resizer" onPointerDown={(e) => resize("side", e)} />
       <section className="note-list" aria-label={t("notes")}>
@@ -671,16 +827,24 @@ function App() {
               <span>{t("noteCount", { count: notes.length })}</span>
             </div>
             <div className="list-heading-actions">
-              {!!notes.length && <button className="select-notes" onClick={toggleBulkMode} disabled={bulkBusy}>
-                {bulkMode ? t("doneSelecting") : t("select")}
-              </button>}
-              {!bulkMode && !trash && <button
-                className="primary-icon"
-                onClick={createNote}
-                aria-label={t("newNote")}
-              >
-                <Plus />
-              </button>}
+              {!!notes.length && (
+                <button
+                  className="select-notes"
+                  onClick={toggleBulkMode}
+                  disabled={bulkBusy}
+                >
+                  {bulkMode ? t("doneSelecting") : t("select")}
+                </button>
+              )}
+              {!bulkMode && !trash && (
+                <button
+                  className="primary-icon"
+                  onClick={createNote}
+                  aria-label={t("newNote")}
+                >
+                  <Plus />
+                </button>
+              )}
             </div>
           </div>
           <label className="search">
@@ -706,37 +870,84 @@ function App() {
             </select>
             <ChevronDown />
           </label>
-          {bulkMode && <div className="bulk-toolbar" aria-label={t("selectedCount", { count: bulkSelected.size })}>
-            <button
-              onClick={() => setBulkSelected(
-                bulkSelected.size === notes.length ? new Set() : new Set(notes.map((note) => note.id)),
-              )}
-              disabled={bulkBusy}
+          {bulkMode && (
+            <div
+              className="bulk-toolbar"
+              aria-label={t("selectedCount", { count: bulkSelected.size })}
             >
-              {bulkSelected.size === notes.length ? t("deselectAll") : t("selectAll")}
-            </button>
-            <span>{t("selectedCount", { count: bulkSelected.size })}</span>
-            {trash ? <>
-              <button disabled={!bulkSelected.size || bulkBusy} onClick={() => void runBulkAction((note) => repo.restore(note.id))}>
-                <RotateCcw />{t("restoreSelected")}
+              <button
+                onClick={() =>
+                  setBulkSelected(
+                    bulkSelected.size === notes.length
+                      ? new Set()
+                      : new Set(notes.map((note) => note.id)),
+                  )
+                }
+                disabled={bulkBusy}
+              >
+                {bulkSelected.size === notes.length
+                  ? t("deselectAll")
+                  : t("selectAll")}
               </button>
-              <button className="danger" disabled={!bulkSelected.size || bulkBusy} onClick={() => setBulkDeleteConfirm(true)}>
-                <Trash2 />{t("deletePermanently")}
-              </button>
-            </> : <>
-              <label>
-                <FolderInput />
-                <select value={bulkFolderId} onChange={(event) => setBulkFolderId(event.target.value)} disabled={bulkBusy} aria-label={t("moveNoteFolder")}>
-                  <option value="">{t("allNotes")}</option>
-                  {folders.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
-              </label>
-              <button disabled={!bulkSelected.size || bulkBusy} onClick={moveBulkNotes}>{t("move")}</button>
-              <button className="danger" disabled={!bulkSelected.size || bulkBusy} onClick={() => void runBulkAction((note) => repo.moveToTrash(note.id))}>
-                <Trash2 />{t("deleteSelected")}
-              </button>
-            </>}
-          </div>}
+              <span>{t("selectedCount", { count: bulkSelected.size })}</span>
+              {trash ? (
+                <>
+                  <button
+                    disabled={!bulkSelected.size || bulkBusy}
+                    onClick={() =>
+                      void runBulkAction((note) => repo.restore(note.id))
+                    }
+                  >
+                    <RotateCcw />
+                    {t("restoreSelected")}
+                  </button>
+                  <button
+                    className="danger"
+                    disabled={!bulkSelected.size || bulkBusy}
+                    onClick={() => setBulkDeleteConfirm(true)}
+                  >
+                    <Trash2 />
+                    {t("deletePermanently")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <label>
+                    <FolderInput />
+                    <select
+                      value={bulkFolderId}
+                      onChange={(event) => setBulkFolderId(event.target.value)}
+                      disabled={bulkBusy}
+                      aria-label={t("moveNoteFolder")}
+                    >
+                      <option value="">{t("allNotes")}</option>
+                      {folders.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    disabled={!bulkSelected.size || bulkBusy}
+                    onClick={moveBulkNotes}
+                  >
+                    {t("move")}
+                  </button>
+                  <button
+                    className="danger"
+                    disabled={!bulkSelected.size || bulkBusy}
+                    onClick={() =>
+                      void runBulkAction((note) => repo.moveToTrash(note.id))
+                    }
+                  >
+                    <Trash2 />
+                    {t("deleteSelected")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </header>
         <div className="cards">
           {loading ? (
@@ -765,13 +976,24 @@ function App() {
                 key={n.id}
                 draggable={!trash && !bulkMode}
                 className={`${n.id === selected && !bulkMode ? "note-card selected" : "note-card"}${bulkSelected.has(n.id) ? " bulk-selected" : ""}`}
-                data-drop-edge={dropHint?.id === n.id ? (dropHint.after ? "after" : "before") : undefined}
+                data-drop-edge={
+                  dropHint?.id === n.id
+                    ? dropHint.after
+                      ? "after"
+                      : "before"
+                    : undefined
+                }
                 onDragOver={(event) => dragOver(event, "note", n.id)}
                 onDrop={(event) => dropOrder(event, "note", n.id)}
                 onKeyDown={(event) => keyboardOrder(event, "note", n.id)}
                 aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
                 onDragStart={(e) => {
-                  drag.current = { kind: "note", id: n.id, handled: false, cancelled: false };
+                  drag.current = {
+                    kind: "note",
+                    id: n.id,
+                    handled: false,
+                    cancelled: false,
+                  };
                   stickyDragImage.current?.remove();
                   const dragImage = stickyDragIcon();
                   stickyDragImage.current = dragImage;
@@ -791,7 +1013,9 @@ function App() {
                   setSelected(n.id);
                   setNoteMenu({ note: n, x: e.clientX, y: e.clientY });
                 }}
-                onClick={() => bulkMode ? toggleBulkNote(n.id) : setSelected(n.id)}
+                onClick={() =>
+                  bulkMode ? toggleBulkNote(n.id) : setSelected(n.id)
+                }
                 aria-pressed={bulkMode ? bulkSelected.has(n.id) : undefined}
                 onDragEnd={async () => {
                   try {
@@ -799,7 +1023,12 @@ function App() {
                     // Consume native release coordinates even for internal/cancelled drags.
                     const dropPosition = await repo.captureStickyDrop();
                     await stickyPrepare.current;
-                    if (session && !session.handled && !session.cancelled && dropPosition) {
+                    if (
+                      session &&
+                      !session.handled &&
+                      !session.cancelled &&
+                      dropPosition
+                    ) {
                       await repo.dropSticky(n.id, dropPosition);
                     }
                   } catch (reason) {
@@ -813,11 +1042,19 @@ function App() {
                 }}
               >
                 <div>
-                  {bulkMode && <span className="bulk-check" aria-hidden="true">
-                    {bulkSelected.has(n.id) ? <Check /> : <Circle />}
-                  </span>}
+                  {bulkMode && (
+                    <span className="bulk-check" aria-hidden="true">
+                      {bulkSelected.has(n.id) ? <Check /> : <Circle />}
+                    </span>
+                  )}
                   <strong>{n.title || t("untitled")}</strong>
-                  {readSavedStickyNoteColor(n.id) && <span className="note-sticky-color" data-color={readSavedStickyNoteColor(n.id)} title="Sticky color" />}
+                  {readSavedStickyNoteColor(n.id) && (
+                    <span
+                      className="note-sticky-color"
+                      data-color={readSavedStickyNoteColor(n.id)}
+                      title="Sticky color"
+                    />
+                  )}
                   {n.isPinned && <Pin />}
                 </div>
                 <p>{n.plainText?.split("\n")[1] || t("noText")}</p>
@@ -843,7 +1080,7 @@ function App() {
             folders={folders}
             trash={trash}
             onSaved={(n) =>
-              setNotes((v) => v.map((x) => (x.id === n.id ? n : x)))
+              setNotes((v) => applySavedNote(v, n, query))
             }
             onError={setError}
             onTrash={() => mutate(() => repo.moveToTrash(current.id))}
@@ -851,31 +1088,35 @@ function App() {
             onDelete={() => setDeleteNote(current)}
             onTeleprompter={() => {
               const settings = readPrompterPreferences();
-              void repo.openTeleprompter(current.id, {
-                fontSize: settings.fontSize,
-                lineHeight: settings.lineHeight,
-                windowScale: settings.windowScale,
-                opacity: settings.opacity,
-                alignment: settings.alignment,
-                speed: settings.speed,
-                voiceFollow: settings.scrollMode === "voice",
-                speechLocale: settings.speechLanguage === "app" ? locale : settings.speechLanguage,
-                hoverPause: settings.hoverPause,
-                autoClose: settings.autoClose,
-              }).catch((reason) => setError(errorText(reason)));
+              void repo
+                .openTeleprompter(current.id, {
+                  fontSize: settings.fontSize,
+                  lineHeight: settings.lineHeight,
+                  windowScale: settings.windowScale,
+                  opacity: settings.opacity,
+                  alignment: settings.alignment,
+                  speed: settings.speed,
+                  voiceFollow: settings.scrollMode === "voice",
+                  speechLocale:
+                    settings.speechLanguage === "app"
+                      ? locale
+                      : settings.speechLanguage,
+                  hoverPause: settings.hoverPause,
+                  autoClose: settings.autoClose,
+                })
+                .catch((reason) => setError(errorText(reason)));
             }}
             onWindowDrag={startWindowDrag}
           />
         ) : (
           <div className="editor-empty">
-            <div className="editor-empty-drag window-drag-region" onMouseDown={startWindowDrag} />
+            <div
+              className="editor-empty-drag window-drag-region"
+              onMouseDown={startWindowDrag}
+            />
             <FileText />
             <h2>{notes.length ? t("selectNote") : t("notesLive")}</h2>
-            <p>
-              {trash
-                ? t("selectDeleted")
-                : t("chooseNote")}
-            </p>
+            <p>{trash ? t("selectDeleted") : t("chooseNote")}</p>
             {!trash && (
               <button onClick={createNote}>
                 <Plus />
@@ -926,7 +1167,10 @@ function App() {
         onClose={() => setBulkDeleteConfirm(false)}
         onConfirm={() => void permanentlyDeleteBulk()}
       />
-      {appearanceOpen && <AppearancePanel onClose={() => setAppearanceOpen(false)} />}
+      {aiOpen && <AISettingsDialog onClose={() => setAiOpen(false)} />}
+      {appearanceOpen && (
+        <AppearancePanel onClose={() => setAppearanceOpen(false)} />
+      )}
     </main>
   );
 }

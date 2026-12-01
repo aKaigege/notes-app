@@ -5,7 +5,7 @@ use std::{path::PathBuf, sync::Mutex};
 use tauri::State;
 use uuid::Uuid;
 
-pub struct Database(Mutex<Connection>);
+pub struct Database(pub(crate) Mutex<Connection>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,6 +62,10 @@ impl Database {
         let connection = Connection::open(path)?;
         connection.execute_batch(include_str!("../migrations/001_notes.sql"))?;
         connection.execute_batch(include_str!("../migrations/002_note_order.sql"))?;
+        connection.execute_batch(include_str!("../migrations/003_note_metadata.sql"))?;
+        connection.execute_batch(include_str!("../migrations/004_ai_settings.sql"))?;
+        connection.execute_batch(include_str!("../migrations/005_metadata_contract.sql"))?;
+        connection.execute_batch(include_str!("../migrations/006_semantic_index.sql"))?;
         Ok(Self(Mutex::new(connection)))
     }
 }

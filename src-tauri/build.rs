@@ -5,10 +5,13 @@ fn main() {
         let output = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set"));
         let source = PathBuf::from("src/macos/NativeTeleprompter.swift");
         let library = output.join("libnotes_native_teleprompter.a");
+        let ai_source = PathBuf::from("src/macos/NativeMetadataAI.swift");
+        println!("cargo:rerun-if-changed={}", ai_source.display());
         println!("cargo:rerun-if-changed={}", source.display());
         let status = Command::new("xcrun")
             .args(["swiftc", "-parse-as-library", "-emit-library", "-static"])
             .arg(&source)
+            .arg(&ai_source)
             .args(["-o"])
             .arg(&library)
             .env("CLANG_MODULE_CACHE_PATH", output.join("clang-module-cache"))
@@ -25,6 +28,8 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=QuartzCore");
         println!("cargo:rustc-link-lib=framework=Speech");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,FoundationModels");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     }
     tauri_build::build()
 }

@@ -52,6 +52,7 @@ select {
   overflow: hidden;
 }
 .sidebar {
+  min-height: 0;
   background: color-mix(
     in srgb,
     var(--sidebar) var(--note-opacity-percent, 100%),
@@ -71,6 +72,7 @@ select {
   justify-content: space-between;
 }
 .sidebar-title {
+  flex-shrink: 0;
   padding: 25px 15px 9px;
   font-size: 18px;
 }
@@ -93,6 +95,12 @@ svg {
   height: 18px;
 }
 .sidebar nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  padding-right: 2px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -881,3 +889,8 @@ select,
 [data-drop-edge="after"]::after {
   bottom: 0;
 }
+
+.sidebar nav > * { flex-shrink: 0; }
+.sidebar nav::-webkit-scrollbar { width: 7px; }
+.sidebar nav::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+.sidebar nav::-webkit-scrollbar-thumb:hover { background: var(--muted); }

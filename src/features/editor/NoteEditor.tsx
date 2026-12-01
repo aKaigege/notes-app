@@ -1,3 +1,5 @@
+import { MetadataDialog } from "../metadata/MetadataDialog";
+import { useI18n } from "../../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -19,9 +21,10 @@ import {
   ALargeSmall,
   MonitorPlay,
   Palette,
+  Tags,
 } from "lucide-react";
 import type { Folder, Note } from "../../types/notes";
-import { documentJson, NoteService } from "../../services/noteService";
+import { documentJson, NoteService, noteTitle } from "../../services/noteService";
 import { useAutoSave } from "../../hooks/useAutoSave";
 import { readStickyNoteColor, saveStickyNoteColor, useUIStore, type StickyColor } from "../../stores/uiStore";
 
@@ -53,6 +56,8 @@ export function NoteEditor({
   onWindowDrag,
 }: Props) {
   const { fontSize, setFontSize, lineHeight, setLineHeight, stickyColor } = useUIStore();
+  const { t } = useI18n();
+  const [metadataOpen, setMetadataOpen] = useState(false);
   const [colorPalette, setColorPalette] = useState(false);
   const [stickyNoteColor, setStickyNoteColor] = useState(() => readStickyNoteColor(note.id, stickyColor));
   const saved = useCallback(onSaved, [onSaved]),
@@ -105,9 +110,11 @@ export function NoteEditor({
   if (!editor) return null;
   const property = async (p: Partial<Pick<Note, "folderId" | "isPinned">>) => {
     try {
+      const latest = await auto.flush();
+      if (!latest) return;
       onSaved(
         await service.save(
-          note,
+          latest,
           editor.getJSON(),
           editor.getText({ blockSeparator: "\n" }),
           p,
@@ -206,6 +213,7 @@ export function NoteEditor({
           </label>
         </div>
         <div className="editor-actions">
+          <button title={t("metadata")} aria-label={t("metadata")} onClick={() => setMetadataOpen(true)}><Tags /></button>
           {trash ? (
             <>
               <button onClick={onRestore}>
@@ -289,6 +297,7 @@ export function NoteEditor({
         </div>
         <EditorContent editor={editor} />
       </div>
+      {metadataOpen && <MetadataDialog noteId={note.id} title={note.title} readOnly={trash} getSource={() => { const text = editor.getText({ blockSeparator: "\n" }); return { title: noteTitle(text), text }; }} onClose={() => setMetadataOpen(false)} />}
     </>
   );
 }
