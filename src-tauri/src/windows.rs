@@ -18,6 +18,10 @@ static MAIN_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(false);
 static STICKY_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(true);
 static PROMPTER_CAPTURE_PROTECTED: AtomicBool = AtomicBool::new(true);
 
+pub(crate) fn prompter_capture_protected() -> bool {
+    PROMPTER_CAPTURE_PROTECTED.load(Ordering::Relaxed)
+}
+
 #[tauri::command]
 pub fn set_capture_protection(
     target: String,
@@ -695,20 +699,46 @@ pub fn open_teleprompter(
     Ok(())
 }
 
+const CAPTION_DEFAULT_WIDTH: f64 = 560.0;
+const CAPTION_DEFAULT_HEIGHT: f64 = 72.0;
+const CAPTION_MIN_WIDTH: f64 = 260.0;
+const CAPTION_MIN_HEIGHT: f64 = 56.0;
+
+fn caption_window_size(
+    initial_size: Option<(f64, f64)>,
+    monitor_logical_width: f64,
+    monitor_logical_height: f64,
+) -> (f64, f64) {
+    let max_width = monitor_logical_width.max(CAPTION_MIN_WIDTH);
+    let max_height = (monitor_logical_height * 0.6).max(CAPTION_MIN_HEIGHT);
+    let (desired_width, desired_height) =
+        initial_size.unwrap_or((CAPTION_DEFAULT_WIDTH, CAPTION_DEFAULT_HEIGHT));
+    (
+        desired_width.clamp(CAPTION_MIN_WIDTH, max_width),
+        desired_height.clamp(CAPTION_MIN_HEIGHT, max_height),
+    )
+}
+
 pub(crate) fn open_interview_overlay(
-    app: &AppHandle, source: &WebviewWindow, view: crate::interview_overlays::Overlay,
+    app: &AppHandle,
+    source: &WebviewWindow,
+    view: crate::interview_overlays::Overlay,
+    initial_size: Option<(f64, f64)>,
 ) -> Result<WebviewWindow, String> {
     use crate::interview_overlays::Overlay;
-    let monitor = source.current_monitor().map_err(|error| error.to_string())?
+    let monitor = source
+        .current_monitor()
+        .map_err(|error| error.to_string())?
         .or(app.primary_monitor().map_err(|error| error.to_string())?)
         .ok_or("No display is available")?;
     let scale = monitor.scale_factor();
-    let (desired_width, height) = match view {
-        Overlay::Caption => (560.0_f64, 72.0_f64),
-        Overlay::Choices => (288.0, 268.0),
-        Overlay::Script => (440.0, 220.0),
+    let logical_width = f64::from(monitor.size().width) / scale;
+    let logical_height = f64::from(monitor.size().height) / scale;
+    let (width, height) = match view {
+        Overlay::Caption => caption_window_size(initial_size, logical_width, logical_height),
+        Overlay::Choices => (288.0_f64.min(logical_width), 376.0),
+        Overlay::Script => (440.0_f64.min(logical_width), 220.0),
     };
-    let width = desired_width.min(f64::from(monitor.size().width) / scale);
     let origin = monitor.position();
     let safe_top = macos_notch_geometry(app, monitor.name().cloned()).safe_top;
     let top = safe_top.max(28.0 * scale) + 6.0 * scale;
@@ -729,19 +759,23 @@ pub(crate) fn open_interview_overlay(
             origin.y + y.round() as i32,
         )
     };
-    let window = WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         app, view.label(), WebviewUrl::App(format!("index.html?view=interview-overlay&kind={}", view.name()).into()),
     ).title(match view { Overlay::Caption => "Live Captions", Overlay::Choices => "Interview Answers", Overlay::Script => "Interview Teleprompter" })
+        .accept_first_mouse(true)
         .inner_size(width, height)
         .decorations(false)
         .transparent(true)
-        .resizable(false)
+        .resizable(view == Overlay::Caption)
         .shadow(false)
         .always_on_top(true)
         .focused(false)
         .content_protected(PROMPTER_CAPTURE_PROTECTED.load(Ordering::Relaxed))
-        .visible(false)
-        .build().map_err(|error| error.to_string())?;
+        .visible(false);
+    if view == Overlay::Caption {
+        builder = builder.min_inner_size(CAPTION_MIN_WIDTH, CAPTION_MIN_HEIGHT);
+    }
+    let window = builder.build().map_err(|error| error.to_string())?;
     window.set_position(position).map_err(|error| error.to_string())?;
     Ok(window)
 }
@@ -776,5 +810,11 @@ mod placement_tests {
         assert_eq!(sticky_slot(origin, size, 1.0, window, 0, true),
             sticky_slot(origin, size, 1.0, window, 4, true));
         assert_eq!(sticky_slot(origin, PhysicalSize::new(200, 120), 1.0, window, 100, true), origin);
+    }
+    #[test]
+    fn caption_window_size_respects_minimums_and_monitor_bounds() {
+        assert_eq!(caption_window_size(None, 1440.0, 900.0), (560.0, 72.0));
+        assert_eq!(caption_window_size(Some((120.0, 20.0)), 1440.0, 900.0), (260.0, 56.0));
+        assert_eq!(caption_window_size(Some((900.0, 800.0)), 800.0, 600.0), (800.0, 360.0));
     }
 }

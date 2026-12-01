@@ -31,6 +31,10 @@ pub enum Provider {
 pub struct AIConfig {
     #[serde(default)]
     pub(crate) google_embedding_consent: bool,
+    #[serde(default)]
+    pub(crate) live_stt_consent: bool,
+    #[serde(default)]
+    pub(crate) live_gemini_consent: bool,
     provider: Provider,
     #[serde(default)]
     cloud_consent_providers: Vec<Provider>,
@@ -47,6 +51,8 @@ impl Default for AIConfig {
     fn default() -> Self {
         Self {
             google_embedding_consent: false,
+            live_stt_consent: false,
+            live_gemini_consent: false,
             provider: Provider::Apple,
             cloud_consent_providers: Vec::new(),
             google_model: String::new(),
@@ -510,6 +516,8 @@ mod tests {
         assert!(config.claude_model.is_empty());
         assert!(config.deepseek_model.is_empty());
         assert!(config.kimi_model.is_empty());
+        assert!(!config.live_stt_consent);
+        assert!(!config.live_gemini_consent);
         validate(&config).unwrap();
         assert!(AIConfig::default().google_model.is_empty());
     }

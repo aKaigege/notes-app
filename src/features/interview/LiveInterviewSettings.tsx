@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState } from "react";
-import { liveInterviewRepository as repo, type CaptionEvent } from "../../repositories/liveInterviewRepository";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { liveInterviewRepository as repo, type CaptionEvent, type LivePendingAnswer } from "../../repositories/liveInterviewRepository";
 import { isCaptionOnly, parseRecallFlowFinals, updateCaption } from "../../services/liveInterview";
+import { readLiveCaptionSize, readTeleprompterOptions } from "../../stores/uiStore";
 import { useI18n } from "../../i18n";
 
 export function useLiveInterview() {
-  const { t } = useI18n();
-  const [project, setProject] = useState("");
+  const { t, locale: appLocale } = useI18n();
+  const [savedProject, setSavedProject] = useState<string | null>(null);
   const [audioConsent, setAudioConsent] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const cloudAllowed = useRef(false);
+  const setupLoaded = useRef(false);
   const [locale, setLocale] = useState("ja-JP");
   const [capture, setCapture] = useState<"idle" | "starting" | "running">("idle");
+  const captureRef = useRef<"idle" | "starting" | "running">("idle");
   const [replaying, setReplaying] = useState(false);
   const [microphoneTest, setMicrophoneTest] = useState(false);
   const caption = useRef({ final: "", interim: "" });
-  const [consent, setConsent] = useState(false);
-  const cloudAllowed = useRef(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [replay, setReplay] = useState<string[]>([]);
@@ -21,6 +25,12 @@ export function useLiveInterview() {
   const session = useRef(0);
   const turn = useRef(0);
   const choicesTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onGeminiOpened = useRef<(() => void) | null>(null);
+
+  const setCaptureState = useCallback((nextState: "idle" | "starting" | "running") => {
+    captureRef.current = nextState;
+    setCapture(nextState);
+  }, []);
 
   useEffect(() => () => {
     session.current++;
@@ -28,8 +38,117 @@ export function useLiveInterview() {
     clearTimeout(choicesTimer.current);
   }, []);
 
+  const stop = useCallback(async () => {
+    session.current++;
+    turn.current++;
+    clearTimeout(choicesTimer.current);
+    setCaptureState("idle");
+    setReplaying(false);
+    setStatus("");
+    caption.current = { final: "", interim: "" };
+    try {
+      await Promise.all([
+        repo.stop(),
+        repo.present("caption", null),
+        repo.present("choices", null),
+        repo.present("script", null),
+      ]);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }, [setCaptureState]);
+
+  const refreshSetup = useCallback(async () => {
+    try {
+      const setup = await repo.getSetup();
+      const nextProject = setup.projectId?.trim() || null;
+      setSavedProject(nextProject);
+      setAudioConsent(setup.audioConsent);
+      cloudAllowed.current = setup.geminiConsent;
+      setConsent(setup.geminiConsent);
+      if (!setup.geminiConsent) {
+        void repo.cancelAnswer().catch(() => {});
+      }
+      if (captureRef.current !== "idle" && (!nextProject || !setup.audioConsent)) {
+        void stop();
+      }
+    } catch {
+      setupLoaded.current = false;
+    }
+  }, [stop]);
+
+  const loadSetup = useCallback(async () => {
+    if (setupLoaded.current) return;
+    setupLoaded.current = true;
+    await refreshSetup();
+  }, [refreshSetup]);
+
+  useEffect(() => {
+    const onChanged = () => {
+      setupLoaded.current = true;
+      void refreshSetup();
+    };
+    addEventListener("ai:settings-changed", onChanged);
+    return () => removeEventListener("ai:settings-changed", onChanged);
+  }, [refreshSetup]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen("live-interview:stopped", () => {
+      if (disposed) return;
+      session.current++;
+      turn.current++;
+      clearTimeout(choicesTimer.current);
+      setCaptureState("idle");
+      setReplaying(false);
+      setStatus("");
+      caption.current = { final: "", interim: "" };
+      void Promise.all([
+        repo.present("caption", null),
+        repo.present("choices", null),
+        repo.present("script", null),
+      ]).catch(() => {});
+    }).then((stopListener) => {
+      if (disposed) stopListener();
+      else unlisten = stopListener;
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [setCaptureState]);
+
+  useEffect(() => {
+    let disposed = false;
+    let stopCancel: (() => void) | undefined;
+    let stopOpened: (() => void) | undefined;
+    void listen("live-interview:answer-cancelled", () => {
+      if (disposed) return;
+      turn.current++;
+      onGeminiOpened.current = null;
+      setStatus("");
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else stopCancel = unlisten;
+    }).catch(() => {});
+    void listen("live-interview:gemini-opened", () => {
+      if (disposed) return;
+      onGeminiOpened.current?.();
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else stopOpened = unlisten;
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      stopCancel?.();
+      stopOpened?.();
+    };
+  }, []);
+
   function showCaption() {
-    return repo.present("caption", { ...caption.current, empty: t("liveWaiting") });
+    const size = readLiveCaptionSize();
+    return repo.present("caption", { ...caption.current, empty: t("liveWaiting"), ...(size ?? {}) });
   }
 
   function showError(reason: unknown) { setError(String(reason)); }
@@ -43,35 +162,160 @@ export function useLiveInterview() {
       if (current !== turn.current) return;
       const result = await repo.match(text);
       if (current !== turn.current) return;
+      const topScore = result.candidates[0]?.score ?? 0;
+      const shouldFallback = result.fallback ?? (!result.matched || topScore < 0.7);
+      const willUseGemini = shouldFallback && cloudAllowed.current;
+      const title = t("liveGeminiAnswer");
+      let activeCandidates = result.matched ? result.candidates : [];
+      let choicesExpiresAt: number | null = result.matched ? Date.now() + 5000 : null;
+      let pendingAnswer: LivePendingAnswer | null = willUseGemini
+        ? { status: t("liveClassifying"), streaming: true }
+        : null;
+
+      let choicesFlushing = false;
+      let choicesDirty = false;
+      const syncChoices = () => {
+        const hasActiveCandidates = activeCandidates.length > 0 && choicesExpiresAt !== null && choicesExpiresAt > Date.now();
+        if (!hasActiveCandidates && !pendingAnswer) {
+          return repo.present("choices", null);
+        }
+        return repo.present("choices", {
+          candidates: hasActiveCandidates ? activeCandidates : [],
+          expiresAt: hasActiveCandidates ? choicesExpiresAt : null,
+          pending: pendingAnswer,
+        });
+      };
+
+      const flushChoices = async () => {
+        if (choicesFlushing) return;
+        choicesFlushing = true;
+        try {
+          while (choicesDirty && current === turn.current) {
+            choicesDirty = false;
+            await syncChoices();
+          }
+        } catch (reason) {
+          showError(reason);
+        } finally {
+          choicesFlushing = false;
+        }
+      };
+
       if (result.matched) {
         clearTimeout(choicesTimer.current);
-        const expiresAt = Date.now() + 5000;
         choicesTimer.current = setTimeout(() => {
-          if (current === turn.current) setStatus("");
-          void repo.present("choices", null).catch(showError);
+          activeCandidates = [];
+          choicesExpiresAt = null;
+          if (current === turn.current) {
+            setStatus((currentStatus) => (currentStatus === t("liveChoose") ? "" : currentStatus));
+            choicesDirty = true;
+            void flushChoices();
+          } else {
+            void repo.present("choices", null).catch(showError);
+          }
         }, 5000);
-        await repo.present("choices", { candidates: result.candidates, expiresAt });
-        if (current === turn.current) setStatus(t("liveChoose"));
+        await syncChoices();
+        if (current !== turn.current) return;
+        if (!willUseGemini) {
+          setStatus(t("liveChoose"));
+          return;
+        }
+      } else if (!willUseGemini) {
+        clearTimeout(choicesTimer.current);
+        await syncChoices();
+        if (current === turn.current) setStatus(t("liveNoLocal"));
         return;
-      }
-      if (!cloudAllowed.current) {
-        setStatus(t("liveNoLocal"));
-        return;
+      } else {
+        clearTimeout(choicesTimer.current);
+        await syncChoices();
+        if (current !== turn.current) return;
       }
 
       setStatus(t("liveClassifying"));
-      const title = t("liveGeminiAnswer");
-      // Keep the previous script visible until the first usable delta arrives.
+      const prompterOptions = readTeleprompterOptions(appLocale);
       let generated = "";
-      const answered = await repo.stream(text, cloudAllowed.current, (delta) => {
-        if (current !== turn.current || !cloudAllowed.current) return;
-        generated += delta;
-        if (generated.trim()) {
-          setStatus(t("liveGenerating"));
-          void repo.present("script", { title, text: generated }).catch(showError);
+      let openedPrompter = false;
+      let prompterClosed = false;
+      let flushing = false;
+      let dirty = false;
+
+      const flushPrompter = async () => {
+        if (flushing || prompterClosed || !openedPrompter) return;
+        flushing = true;
+        try {
+          while (dirty && !prompterClosed && current === turn.current && cloudAllowed.current) {
+            dirty = false;
+            const alive = await repo.presentTeleprompter(title, generated, prompterOptions, false, false);
+            if (!alive) {
+              prompterClosed = true;
+              break;
+            }
+          }
+        } catch (reason) {
+          showError(reason);
+        } finally {
+          flushing = false;
         }
-      });
-      if (current === turn.current) setStatus(answered ? "" : t("liveNoRequest"));
+      };
+
+      onGeminiOpened.current = () => {
+        if (current !== turn.current) return;
+        openedPrompter = true;
+        pendingAnswer = null;
+        if (generated.trim()) {
+          dirty = true;
+          void flushPrompter();
+        }
+      };
+
+      try {
+        const answered = await repo.stream(text, cloudAllowed.current, (delta) => {
+          if (current !== turn.current || !cloudAllowed.current || prompterClosed) return;
+          generated += delta;
+          if (generated.trim()) {
+            setStatus(t("liveGenerating"));
+            if (openedPrompter) {
+              dirty = true;
+              void flushPrompter();
+            } else {
+              pendingAnswer = { status: t("liveGenerating"), title, text: generated, streaming: true };
+              choicesDirty = true;
+              void flushChoices();
+            }
+          }
+        });
+        if (current === turn.current) {
+          onGeminiOpened.current = null;
+          if (openedPrompter) {
+            if (!prompterClosed) {
+              await flushPrompter();
+              void repo.presentTeleprompter(title, generated, prompterOptions, false, true).catch(showError);
+            }
+          } else if (answered && generated.trim()) {
+            pendingAnswer = { status: "", title, text: generated, streaming: false };
+            choicesDirty = true;
+            await flushChoices();
+          } else if (pendingAnswer !== null) {
+            pendingAnswer = null;
+            choicesDirty = true;
+            await flushChoices();
+          }
+          setStatus(answered ? "" : t("liveNoRequest"));
+        }
+      } catch (streamError) {
+        if (current === turn.current) {
+          onGeminiOpened.current = null;
+          if (pendingAnswer !== null) {
+            pendingAnswer = null;
+            choicesDirty = true;
+            void flushChoices();
+          }
+          if (openedPrompter && !prompterClosed) {
+            void repo.presentTeleprompter(title, generated, prompterOptions, false, true).catch(() => {});
+          }
+        }
+        throw streamError;
+      }
     } catch (reason) {
       if (current === turn.current) {
         setStatus("");
@@ -84,9 +328,9 @@ export function useLiveInterview() {
 
   function receive(event: CaptionEvent) {
     if (event.kind === "running") {
-      setCapture("running");
+      setCaptureState("running");
     } else if (event.kind === "error") {
-      setCapture("idle");
+      setCaptureState("idle");
       setError(event.text);
       void repo.present("caption", null).catch(showError);
     } else {
@@ -97,6 +341,7 @@ export function useLiveInterview() {
   }
 
   async function start(useMicrophone: boolean) {
+    if (!savedProject || !audioConsent) return;
     const current = ++session.current;
     turn.current++;
     clearTimeout(choicesTimer.current);
@@ -104,31 +349,16 @@ export function useLiveInterview() {
     setStatus("");
     setReplaying(false);
     setMicrophoneTest(useMicrophone);
-    setCapture("starting");
+    setCaptureState("starting");
     caption.current = { final: "", interim: "" };
     try {
       await Promise.all([showCaption(), repo.present("choices", null)]);
       if (session.current !== current) return;
-      await repo.start(locale, project.trim(), audioConsent, useMicrophone, (event) => {
+      await repo.start(locale, savedProject, audioConsent, useMicrophone, (event) => {
         if (session.current === current) receive(event);
       });
     } catch (reason) {
       if (session.current === current) receive({ kind: "error", text: String(reason) });
-    }
-  }
-
-  async function stop() {
-    session.current++;
-    turn.current++;
-    clearTimeout(choicesTimer.current);
-    setCapture("idle");
-    setReplaying(false);
-    setStatus("");
-    caption.current = { final: "", interim: "" };
-    try {
-      await Promise.all([repo.stop(), repo.present("caption", null), repo.present("choices", null), repo.present("script", null)]);
-    } catch (reason) {
-      setError(String(reason));
     }
   }
 
@@ -147,14 +377,12 @@ export function useLiveInterview() {
     }
   }
 
+  const isReady = Boolean(savedProject && audioConsent);
+
   return {
-    project, setProject, audioConsent, setAudioConsent, locale, setLocale, capture,
-    microphoneTest, consent, status, error, replay, next, replaying, start, stop, loadReplay,
-    setGeminiConsent(value: boolean) {
-      cloudAllowed.current = value;
-      setConsent(value);
-      if (!value) void repo.cancelAnswer().catch(showError);
-    },
+    savedProject, audioConsent, consent, isReady, loadSetup, refreshSetup,
+    locale, setLocale, capture, microphoneTest, status, error, replay, next, replaying,
+    start, stop, loadReplay,
     replayNext() {
       const text = replay[next];
       if (text) {
@@ -166,54 +394,41 @@ export function useLiveInterview() {
   };
 }
 
-export function LiveInterviewSettings({ controls }: { controls: ReturnType<typeof useLiveInterview> }) {
+export function LiveCaptionControls({ controls }: { controls: ReturnType<typeof useLiveInterview> }) {
   const { t } = useI18n();
-  const { project, setProject, audioConsent, setAudioConsent, locale, setLocale, capture,
-    microphoneTest, consent, status, error, replay, next, replaying, start, stop, loadReplay, setGeminiConsent, replayNext } = controls;
-  return <section className="live-settings" aria-label={t("liveCaption")}>
-    <h3>{t("liveCaption")}</h3>
-    <p className="metadata-hint">{t("liveVectorHint")}</p>
-    <div className="live-controls">
-      <label>{t("liveSttProject")}
-        <input value={project} disabled={capture !== "idle"} maxLength={63} spellCheck={false}
-          onChange={(event) => setProject(event.target.value)} />
-      </label>
-      <label>{t("liveLanguage")}<select value={locale} disabled={capture !== "idle"} onChange={(event) => setLocale(event.target.value)}>
+  const {
+    isReady, loadSetup, locale, setLocale, capture, microphoneTest,
+    status, error, replaying, start, stop,
+  } = controls;
+
+  useEffect(() => {
+    void loadSetup();
+  }, [loadSetup]);
+
+  return <>
+    <label>
+      <span>{t("liveLanguage")}</span>
+      <select value={locale} disabled={!isReady || capture !== "idle"} onChange={(event) => setLocale(event.target.value)}>
         <option value="ja-JP">日本語</option>
         <option value="en-US">English</option>
         <option value="cmn-Hans-CN">简体中文</option>
-      </select></label>
+      </select>
+    </label>
+    <div className="live-appearance-actions">
       {capture === "idle" ? <>
-        <button type="button" disabled={!project.trim() || !audioConsent} onClick={() => void start(false)}>
+        <button type="button" className="live-btn primary" disabled={!isReady} onClick={() => void start(false)}>
           {t("liveStart")}
         </button>
-        <button type="button" disabled={!project.trim() || !audioConsent} onClick={() => void start(true)}>
+        <button type="button" className="live-btn" disabled={!isReady} onClick={() => void start(true)}>
           {t("liveMicTest")}
         </button>
       </> : null}
-      {(capture !== "idle" || replaying) && <button type="button" onClick={() => void stop()}>{t("liveStop")}</button>}
-      <span role="status">{capture !== "idle" && t(capture === "starting" ? "liveStarting" :
-        microphoneTest ? "liveMicListening" : "liveListening")}</span>
+      {(capture !== "idle" || replaying) && <button type="button" className="live-btn danger" onClick={() => void stop()}>{t("liveStop")}</button>}
+      {capture !== "idle" && <span role="status" className="live-capture-status">{t(capture === "starting" ? "liveStarting" :
+        microphoneTest ? "liveMicListening" : "liveListening")}</span>}
     </div>
-    <label className="ai-consent"><input type="checkbox" checked={audioConsent} onChange={(event) => {
-      setAudioConsent(event.target.checked);
-      if (!event.target.checked && capture !== "idle") void stop();
-    }} />{t("liveSttConsent")}</label>
-    <label className="ai-consent"><input type="checkbox" checked={consent}
-      onChange={(event) => setGeminiConsent(event.target.checked)} />{t("liveConsent")}</label>
+    {!isReady && <p className="appearance-hint">{t("liveSetupRequired")}</p>}
     {status && <div role="status" className="live-status">{status}</div>}
     {error && <div role="alert" className="live-error">{error}</div>}
-    <details className="live-replay">
-      <summary>{t("liveReplay")}</summary>
-      <label>RecallFlow <code>events.jsonl</code> <input type="file" accept=".jsonl" disabled={capture !== "idle"} onChange={(event) => {
-        const file = event.target.files?.[0];
-        if (file) void loadReplay(file);
-        event.target.value = "";
-      }} /></label>
-      <button type="button" disabled={capture !== "idle" || next >= replay.length}
-        onClick={replayNext}>
-        {t("liveReplayNext")} {replay.length > 0 && `(${next}/${replay.length})`}
-      </button>
-    </details>
-  </section>;
+  </>;
 }

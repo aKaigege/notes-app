@@ -4,23 +4,66 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { InterviewOverlay } from "./InterviewOverlay";
 import { liveInterviewRepository as repo } from "../../repositories/liveInterviewRepository";
 
+const { startResizeDragging, eventListeners } = vi.hoisted(() => ({
+  startResizeDragging: vi.fn(),
+  eventListeners: new Map<string, (event: { payload: unknown }) => void>(),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, callback: (event: { payload: unknown }) => void) => {
+    eventListeners.set(name, callback);
+    return () => { eventListeners.delete(name); };
+  }),
+}));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => ({ listen: async () => () => {} }),
 }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ close: vi.fn(), startResizeDragging }),
+}));
 vi.mock("../../repositories/liveInterviewRepository", () => ({
-  liveInterviewRepository: { overlay: vi.fn(), choose: vi.fn() },
+  liveInterviewRepository: {
+    overlay: vi.fn(),
+    choose: vi.fn(),
+    closeCaption: vi.fn(),
+    cancelFromOverlay: vi.fn(),
+    openGeminiTeleprompter: vi.fn(),
+  },
 }));
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  eventListeners.clear();
+  startResizeDragging.mockResolvedValue(undefined);
+  localStorage.removeItem("notes.liveCaptionFontSize");
+  localStorage.removeItem("notes.liveCaptionWidth");
+  localStorage.removeItem("notes.liveCaptionHeight");
+});
 afterEach(cleanup);
 
-it("renders only transcript text in the caption window", async () => {
+it("renders transcript text with a close button and resize handle in the caption window", async () => {
   history.replaceState(null, "", "?kind=caption");
   vi.mocked(repo.overlay).mockResolvedValue({ final: "Final transcript", interim: "", empty: "Waiting" });
-  render(<InterviewOverlay />);
+  vi.mocked(repo.closeCaption).mockResolvedValue();
+  const { container } = render(<InterviewOverlay />);
   expect(await screen.findByText("Final transcript")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
+
+  const close = screen.getByRole("button", { name: "Close" });
+  fireEvent.click(close);
+  expect(repo.closeCaption).toHaveBeenCalledOnce();
+
+  const resize = container.querySelector(".live-caption-resize");
+  expect(resize).toBeTruthy();
+  fireEvent.mouseDown(resize!, { button: 0 });
+  expect(startResizeDragging).toHaveBeenCalledWith("SouthEast");
+
+  const shell = container.querySelector(".live-caption-shell") as HTMLElement;
+  expect(shell.style.getPropertyValue("--live-caption-font-size")).toBe("19px");
+  act(() => {
+    eventListeners.get("appearance:live-caption-font-size")?.({ payload: 24 });
+  });
+  expect(shell.style.getPropertyValue("--live-caption-font-size")).toBe("24px");
 });
 
 it("presents three expanded stickers with previews and hides them after five seconds", async () => {
@@ -58,4 +101,32 @@ it("presents three expanded stickers with previews and hides them after five sec
     localStorage.removeItem("notes.prompterSpeechLanguage");
     vi.useRealTimers();
   }
+});
+
+it("shows the Gemini classifying card with a Cancel button in the bottom-right choices overlay", async () => {
+  history.replaceState(null, "", "?kind=choices");
+  vi.mocked(repo.overlay).mockResolvedValue({
+    candidates: [],
+    expiresAt: null,
+    pending: { status: "Checking whether this is an interview question…", streaming: true },
+  });
+  vi.mocked(repo.cancelFromOverlay).mockResolvedValue();
+  render(<InterviewOverlay />);
+  expect(await screen.findByText("Checking whether this is an interview question…")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(repo.cancelFromOverlay).toHaveBeenCalledOnce();
+});
+
+it("streams Gemini reply text in the bottom-right card and opens the teleprompter on click", async () => {
+  history.replaceState(null, "", "?kind=choices");
+  vi.mocked(repo.overlay).mockResolvedValue({
+    candidates: [],
+    expiresAt: null,
+    pending: { status: "Generating with Gemini…", title: "Gemini draft", text: "Direct answer first.", streaming: true },
+  });
+  vi.mocked(repo.openGeminiTeleprompter).mockResolvedValue();
+  render(<InterviewOverlay />);
+  expect(await screen.findByText("Direct answer first.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Gemini draft" }));
+  expect(repo.openGeminiTeleprompter).toHaveBeenCalledWith(expect.objectContaining({ fontSize: expect.any(Number) }));
 });

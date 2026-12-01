@@ -42,6 +42,7 @@ type UI = {
   prompterSpeechLanguage: SpeechLanguage;
   prompterHoverPause: boolean;
   prompterAutoClose: boolean;
+  liveCaptionFontSize: number;
   protectMainCapture: boolean;
   protectStickyCapture: boolean;
   protectPrompterCapture: boolean;
@@ -65,6 +66,7 @@ type UI = {
   setPrompterSpeechLanguage: (value: SpeechLanguage) => void;
   setPrompterHoverPause: (value: boolean) => void;
   setPrompterAutoClose: (value: boolean) => void;
+  setLiveCaptionFontSize: (value: number) => void;
   setProtectMainCapture: (value: boolean) => void;
   setProtectStickyCapture: (value: boolean) => void;
   setProtectPrompterCapture: (value: boolean) => void;
@@ -99,9 +101,33 @@ const defaults = {
   prompterSpeechLanguage: "app" as SpeechLanguage,
   prompterHoverPause: true,
   prompterAutoClose: true,
+  liveCaptionFontSize: 19,
   protectMainCapture: false,
   protectStickyCapture: true,
   protectPrompterCapture: true,
+};
+
+export const readLiveCaptionFontSize = () =>
+  number("liveCaptionFontSize", defaults.liveCaptionFontSize);
+
+export const readLiveCaptionSize = (): { width: number; height: number } | null => {
+  const width = Number(read("liveCaptionWidth"));
+  const height = Number(read("liveCaptionHeight"));
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 260 || height < 56) {
+    return null;
+  }
+  return { width: Math.round(width), height: Math.round(height) };
+};
+
+export const saveLiveCaptionSize = (width: number, height: number) => {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 260 || height < 56) return;
+  save("liveCaptionWidth", Math.round(width));
+  save("liveCaptionHeight", Math.round(height));
+};
+
+export const clearLiveCaptionSize = () => {
+  localStorage.removeItem("notes.liveCaptionWidth");
+  localStorage.removeItem("notes.liveCaptionHeight");
 };
 
 /** Read on each launch so an already-open Tauri window cannot use stale settings. */
@@ -144,6 +170,7 @@ export const useUIStore = create<UI>((set) => ({
   prompterSpeechLanguage: (read("prompterSpeechLanguage") as SpeechLanguage) || defaults.prompterSpeechLanguage,
   prompterHoverPause: boolean("prompterHoverPause", defaults.prompterHoverPause),
   prompterAutoClose: boolean("prompterAutoClose", defaults.prompterAutoClose),
+  liveCaptionFontSize: number("liveCaptionFontSize", defaults.liveCaptionFontSize),
   protectMainCapture: boolean("protectMainCapture", defaults.protectMainCapture),
   protectStickyCapture: boolean("protectStickyCapture", defaults.protectStickyCapture),
   protectPrompterCapture: boolean("protectPrompterCapture", defaults.protectPrompterCapture),
@@ -167,11 +194,13 @@ export const useUIStore = create<UI>((set) => ({
   setPrompterSpeechLanguage: (prompterSpeechLanguage) => { save("prompterSpeechLanguage", prompterSpeechLanguage); set({ prompterSpeechLanguage }); },
   setPrompterHoverPause: (prompterHoverPause) => { save("prompterHoverPause", prompterHoverPause); set({ prompterHoverPause }); },
   setPrompterAutoClose: (prompterAutoClose) => { save("prompterAutoClose", prompterAutoClose); set({ prompterAutoClose }); },
+  setLiveCaptionFontSize: (liveCaptionFontSize) => { save("liveCaptionFontSize", liveCaptionFontSize); set({ liveCaptionFontSize }); },
   setProtectMainCapture: (protectMainCapture) => { save("protectMainCapture", protectMainCapture); set({ protectMainCapture }); },
   setProtectStickyCapture: (protectStickyCapture) => { save("protectStickyCapture", protectStickyCapture); set({ protectStickyCapture }); },
   setProtectPrompterCapture: (protectPrompterCapture) => { save("protectPrompterCapture", protectPrompterCapture); set({ protectPrompterCapture }); },
   resetAppearance: () => {
     Object.entries(defaults).forEach(([key, value]) => save(key, value));
+    clearLiveCaptionSize();
     set(defaults);
   },
 }));

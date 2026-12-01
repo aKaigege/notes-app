@@ -1169,9 +1169,17 @@ function App() {
         onClose={() => setBulkDeleteConfirm(false)}
         onConfirm={() => void permanentlyDeleteBulk()}
       />
-      {aiOpen && <AISettingsDialog liveInterview={liveInterview} onClose={() => setAiOpen(false)} />}
+      {aiOpen && (
+        <AISettingsDialog
+          liveInterview={liveInterview}
+          onClose={() => setAiOpen(false)}
+        />
+      )}
       {appearanceOpen && (
-        <AppearancePanel onClose={() => setAppearanceOpen(false)} />
+        <AppearancePanel
+          liveInterview={liveInterview}
+          onClose={() => setAppearanceOpen(false)}
+        />
       )}
     </main>
   );

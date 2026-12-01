@@ -1,9 +1,10 @@
-import { LiveInterviewSettings, type useLiveInterview } from "../interview/LiveInterviewSettings";
 import { InterviewReplay } from "../interview/InterviewReplay";
+import { type useLiveInterview } from "../interview/LiveInterviewSettings";
 import { SemanticIndexPanel } from "../search/SemanticIndexPanel";
 import { AIModelSelect } from "./AIModelSelect";
 import { useEffect, useRef, useState } from "react";
 import { aiRepository } from "../../repositories/aiRepository";
+import { liveInterviewRepository } from "../../repositories/liveInterviewRepository";
 import type { AIConfig, AIProvider, AISettings, CloudAIProvider } from "../../types/ai";
 import { providerName, savedKey, modelField, selectedModel, hasCloudConsent } from "../../services/aiService";
 import { useI18n } from "../../i18n";
@@ -15,6 +16,9 @@ export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => vo
   const [settings, setSettings] = useState<AISettings | null>(null);
   const [config, setConfig] = useState<AIConfig | null>(null);
   const [key, setKey] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
+  const [projectDirty, setProjectDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,14 +30,37 @@ export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => vo
   }, []);
   useEffect(() => {
     let active = true; setLoading(true); setError("");
-    aiRepository.getSettings().then((value) => { if (active) { setSettings(value); setConfig(value.config); } })
-      .catch((reason) => { if (active) setError(String(reason)); }).finally(() => { if (active) setLoading(false); });
+    Promise.all([
+      aiRepository.getSettings(),
+      liveInterviewRepository.getProjectId().catch(() => null),
+    ]).then(([value, savedProject]) => {
+      if (active) {
+        setSettings(value);
+        setConfig(value.config);
+        setSavedProjectId(savedProject);
+        setProjectId(savedProject ?? "");
+        setProjectDirty(false);
+      }
+    }).catch((reason) => { if (active) setError(String(reason)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [retry]);
   const save = async (closeAfterSave = true) => {
     if (!config || busy) return;
     setBusy(true); setError("");
     try {
+      if (projectDirty) {
+        const trimmed = projectId.trim();
+        if (trimmed) {
+          const saved = await liveInterviewRepository.saveProjectId(trimmed);
+          setSavedProjectId(saved);
+          setProjectId(saved);
+        } else if (savedProjectId) {
+          await liveInterviewRepository.removeProjectId();
+          setSavedProjectId(null);
+          setProjectId("");
+        }
+        setProjectDirty(false);
+      }
       const updated = await aiRepository.saveSettings(config, config.provider === "apple" ? undefined : key.trim() || undefined);
       setSettings(updated); setConfig(updated.config);
       setKey(""); dispatchEvent(new Event("ai:settings-changed")); if (closeAfterSave) onClose();
@@ -45,6 +72,17 @@ export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => vo
     try {
       await aiRepository.removeKey(config.provider); setKey("");
       setSettings(await aiRepository.getSettings()); dispatchEvent(new Event("ai:settings-changed"));
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  const removeProjectId = async () => {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await liveInterviewRepository.removeProjectId();
+      setSavedProjectId(null);
+      setProjectId("");
+      setProjectDirty(false);
+      dispatchEvent(new Event("ai:settings-changed"));
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
   const keySaved = config && settings ? savedKey(settings, config.provider) : false;
@@ -75,7 +113,51 @@ export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => vo
         </>}
         <label className="ai-consent"><input type="checkbox" checked={Boolean(config.googleEmbeddingConsent)} onChange={event => setConfig({ ...config, googleEmbeddingConsent: event.target.checked })}/>{t("semanticConsent")}</label>
         <SemanticIndexPanel allowed={Boolean(settings.config.googleEmbeddingConsent && config.googleEmbeddingConsent)} hasGoogleKey={settings.googleKeySaved} onSaveConsent={() => void save(false)} consentPending={Boolean(config.googleEmbeddingConsent && !settings.config.googleEmbeddingConsent)} />
-        {liveInterview && <LiveInterviewSettings controls={liveInterview} />}
+        <section className="live-ai-panel" aria-label={t("liveCaption")}>
+          <h3>{t("liveCaption")}</h3>
+          <p className="metadata-hint">{t("liveVectorHint")}</p>
+          <label>{t("liveSttProject")}
+            <input
+              maxLength={63}
+              spellCheck={false}
+              value={projectId}
+              placeholder={savedProjectId ? t("liveSttProjectSaved") : "my-gcp-project"}
+              onChange={(event) => { setProjectId(event.target.value); setProjectDirty(true); }}
+            />
+          </label>
+          {savedProjectId && <>
+            <small>{t("liveSttProjectSaved")}</small>
+            <button type="button" className="ai-remove-key" onClick={() => void removeProjectId()}>{t("liveRemoveSttProject")}</button>
+          </>}
+          <label className="ai-consent">
+            <input type="checkbox" checked={Boolean(config.liveSttConsent)} onChange={(event) => setConfig({ ...config, liveSttConsent: event.target.checked })} />
+            {t("liveSttConsent")}
+          </label>
+          <label className="ai-consent">
+            <input type="checkbox" checked={Boolean(config.liveGeminiConsent)} onChange={(event) => setConfig({ ...config, liveGeminiConsent: event.target.checked })} />
+            {t("liveConsent")}
+          </label>
+          {liveInterview && <details className="live-replay">
+            <summary>{t("liveReplay")}</summary>
+            <div className="live-replay-controls">
+              <label>RecallFlow <code>events.jsonl</code>
+                <input type="file" accept=".jsonl" disabled={liveInterview.capture !== "idle"} onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void liveInterview.loadReplay(file);
+                  event.target.value = "";
+                }} />
+              </label>
+              <div className="live-replay-actions">
+                <button type="button" disabled={liveInterview.capture !== "idle" || liveInterview.next >= liveInterview.replay.length} onClick={liveInterview.replayNext}>
+                  {t("liveReplayNext")} {liveInterview.replay.length > 0 && `(${liveInterview.next}/${liveInterview.replay.length})`}
+                </button>
+                {liveInterview.replaying && <button type="button" onClick={() => void liveInterview.stop()}>{t("liveStop")}</button>}
+              </div>
+              {liveInterview.replaying && liveInterview.status && <div role="status">{liveInterview.status}</div>}
+              {liveInterview.error && <div role="alert" className="metadata-error">{liveInterview.error}</div>}
+            </div>
+          </details>}
+        </section>
         <InterviewReplay hasGoogleKey={settings.googleKeySaved} embeddingAllowed={Boolean(settings.config.googleEmbeddingConsent && config.googleEmbeddingConsent)} defaultModel={config.googleModel} />
         <label>{t("aiPrompt")}<textarea className="ai-prompt-preview" rows={10} readOnly value={settings.activePrompt ?? ""} aria-describedby="ai-prompt-hint" /></label>
         <small id="ai-prompt-hint">{t("aiPromptHint")}</small>

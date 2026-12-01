@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { RotateCcw, X } from "lucide-react";
+import { LiveCaptionControls, type useLiveInterview } from "../interview/LiveInterviewSettings";
 import { useUIStore, type PrompterAlignment, type StickyColor } from "../../stores/uiStore";
 import { useI18n } from "../../i18n";
 import "./appearance.css";
@@ -23,7 +24,7 @@ function AlignmentChoices({ value, onChange, labels }: { value: PrompterAlignmen
   return <div className="three-choices" role="group">{(["left", "center", "justify"] as const).map((item) => <button type="button" key={item} className={item === value ? "selected" : ""} onClick={() => onChange(item)} aria-pressed={item === value}>{labels[item]}</button>)}</div>;
 }
 
-export function AppearancePanel({ onClose }: { onClose: () => void }) {
+export function AppearancePanel({ onClose, liveInterview }: { onClose: () => void; liveInterview?: ReturnType<typeof useLiveInterview> }) {
   const settings = useUIStore();
   const { t } = useI18n();
   const isMac = /Macintosh|Mac OS X/.test(navigator.userAgent);
@@ -32,6 +33,7 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
   const prompterSizes = [{ label: t("small"), value: 21 }, { label: t("normal"), value: 25 }, { label: t("large"), value: 31 }];
   const prompterLines = [{ label: t("compact"), value: 1.15 }, { label: t("normal"), value: 1.3 }, { label: t("relaxed"), value: 1.5 }];
   const prompterWindows = [{ label: t("small"), value: 0.84 }, { label: t("normal"), value: 1 }, { label: t("large"), value: 1.22 }];
+  const captionSizes = [{ label: t("small"), value: 16 }, { label: t("normal"), value: 19 }, { label: t("large"), value: 24 }];
   const speeds = [{ label: t("slow"), value: 18 }, { label: t("normal"), value: 32 }, { label: t("fast"), value: 52 }];
   const preview = useRef<HTMLDivElement>(null);
   const hovered = useRef(false);
@@ -117,11 +119,20 @@ export function AppearancePanel({ onClose }: { onClose: () => void }) {
             <label className="switch-row"><span>{t("pauseHover")}</span><input type="checkbox" checked={settings.prompterHoverPause} onChange={(event) => settings.setPrompterHoverPause(event.target.checked)} /></label>
             <label className="switch-row"><span>{t("closeFinished")}</span><input type="checkbox" checked={settings.prompterAutoClose} onChange={(event) => settings.setPrompterAutoClose(event.target.checked)} /></label>
           </fieldset>
+
+          <fieldset className="live-appearance-fieldset"><legend>{t("liveCaption")}</legend>
+            <label><span>{t("textSize")}</span><ThreeChoices label={t("textSize")} value={settings.liveCaptionFontSize} choices={captionSizes} onChange={(value) => {
+              settings.setLiveCaptionFontSize(value);
+              void emit("appearance:live-caption-font-size", value);
+            }} /></label>
+            {liveInterview && <LiveCaptionControls controls={liveInterview} />}
+          </fieldset>
         </div>
         <footer><button onClick={() => {
           settings.resetAppearance();
           void emit("appearance:sticky-opacity", 1);
           void emit("appearance:sticky-color", "yellow");
+          void emit("appearance:live-caption-font-size", 19);
           setProtection("main", false);
           setProtection("sticky", true);
           setProtection("prompter", true);

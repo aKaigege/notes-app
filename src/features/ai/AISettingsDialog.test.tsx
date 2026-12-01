@@ -3,13 +3,18 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const repo = vi.hoisted(() => ({ listModels: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), removeKey: vi.fn() }));
+const liveRepo = vi.hoisted(() => ({ getProjectId: vi.fn(), saveProjectId: vi.fn(), removeProjectId: vi.fn() }));
 vi.mock("../../repositories/aiRepository", () => ({ aiRepository: repo }));
+vi.mock("../../repositories/liveInterviewRepository", () => ({ liveInterviewRepository: liveRepo }));
 vi.mock("../search/SemanticIndexPanel", () => ({ SemanticIndexPanel: ({ consentPending, allowed, onSaveConsent }: { consentPending: boolean; allowed: boolean; onSaveConsent: () => void }) => <>{consentPending && <button type="button" onClick={onSaveConsent}>Save Embedding consent</button>}{allowed && <span>Embedding ready</span>}</> }));
 import { AISettingsDialog } from "./AISettingsDialog";
 const config = { provider: "apple", googleModel: "gemini", openaiModel: "gpt" };
 const settings = { config, activePrompt: "Fixed retrieval prompt", googleKeySaved: false, openaiKeySaved: false, apple: { available: true, reason: "" } };
 beforeEach(() => {
   vi.resetAllMocks(); repo.getSettings.mockResolvedValue(settings); repo.saveSettings.mockResolvedValue(settings);
+  liveRepo.getProjectId.mockResolvedValue(null);
+  liveRepo.saveProjectId.mockImplementation(async (id: string) => id);
+  liveRepo.removeProjectId.mockResolvedValue(undefined);
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function(this: HTMLDialogElement) { this.open = true; } });
   Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value: function(this: HTMLDialogElement) { this.open = false; } });
 });
@@ -19,12 +24,12 @@ describe("AI settings", () => {
     render(<AISettingsDialog onClose={() => {}} />);
     const provider = await screen.findByLabelText("Provider");
     fireEvent.change(provider, { target: { value: "google" } });
-    expect(screen.getByRole("checkbox", { name: /Allow sending/ })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Allow sending/ }));
+    expect(screen.getByRole("checkbox", { name: /Metadata generation/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Metadata generation/ }));
     fireEvent.change(provider, { target: { value: "openai" } });
-    expect(screen.getByRole("checkbox", { name: /Allow sending/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Metadata generation/ })).not.toBeChecked();
     fireEvent.change(provider, { target: { value: "google" } });
-    expect(screen.getByRole("checkbox", { name: /Allow sending/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Metadata generation/ })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(repo.saveSettings).toHaveBeenCalledWith({ ...config, provider: "google", cloudConsentProviders: ["google"] }, undefined));
   });
@@ -87,4 +92,24 @@ it("saves embedding consent without closing settings",async()=>{
  fireEvent.click(screen.getByRole("button",{name:"Save Embedding consent"}));
  await screen.findByText("Embedding ready");expect(close).not.toHaveBeenCalled();
  expect(repo.saveSettings).toHaveBeenCalledWith({ ...config, googleEmbeddingConsent: true },undefined);
+});
+
+it("saves and removes the Google Cloud project ID and live caption consents in AI settings", async () => {
+  liveRepo.getProjectId.mockResolvedValue("saved-project");
+  const close = vi.fn();
+  render(<AISettingsDialog onClose={close} />);
+  const projectInput = await screen.findByDisplayValue("saved-project");
+  expect(screen.getByText(/Project ID saved securely/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove saved project ID" }));
+  await waitFor(() => expect(liveRepo.removeProjectId).toHaveBeenCalledOnce());
+  expect(projectInput).toHaveValue("");
+
+  fireEvent.change(projectInput, { target: { value: "fresh-project-1" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /Allow sending the selected app audio/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /send low-match final transcripts to Gemini/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(liveRepo.saveProjectId).toHaveBeenCalledWith("fresh-project-1");
+  expect(repo.saveSettings).toHaveBeenCalledWith({ ...config, liveSttConsent: true, liveGeminiConsent: true }, undefined);
 });

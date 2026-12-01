@@ -124,6 +124,8 @@ async fn classify(
     let mut generation = json!({"temperature":0,"maxOutputTokens":2048,"responseMimeType":"application/json","responseJsonSchema":schema});
     if ["gemini-4-hydrogen", "gemini-4-neon"].contains(&model) {
         generation["thinkingConfig"] = json!({"thinkingLevel":"LOW"});
+    } else if model.starts_with("gemini-2.5-flash") {
+        generation["thinkingConfig"] = json!({"thinkingBudget": 0});
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(25))

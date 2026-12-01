@@ -18,6 +18,19 @@ unsafe extern "C" {
         capture_protected: i32,
     ) -> i32;
     fn notes_set_native_teleprompter_capture_protected(protected: i32);
+    fn notes_update_native_teleprompter(text: *const c_char) -> i32;
+    fn notes_set_native_teleprompter_streaming(streaming: i32);
+}
+
+/// Replaces the open teleprompter body. Returns false if the user closed it.
+pub fn update(text: &str) -> Result<bool, String> {
+    let text = CString::new(text).map_err(|_| "Answer text contains a null byte")?;
+    unsafe { Ok(notes_update_native_teleprompter(text.as_ptr()) != 0) }
+}
+
+/// While streaming, the teleprompter does not auto-close at the end of the current text.
+pub fn set_streaming(streaming: bool) {
+    unsafe { notes_set_native_teleprompter_streaming(i32::from(streaming)) }
 }
 
 pub fn show(

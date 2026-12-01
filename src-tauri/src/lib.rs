@@ -199,16 +199,25 @@ fn handle_macos_menu(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .on_window_event(|_window, _event| {
+        .on_window_event(|window, event| {
             #[cfg(target_os = "macos")]
-            if _window.label() == "main" {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     // Closing Notes hides it; Cmd+Q still quits the application.
                     // Keep its editor alive while independent Stickies remain open.
                     api.prevent_close();
-                    if let Err(error) = _window.hide() {
+                    if let Err(error) = window.hide() {
                         eprintln!("Unable to hide the Notes window: {error}");
                     }
+                }
+            }
+            if window.label() == interview_overlays::Overlay::Caption.label() {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = interview_overlays::stop_from_caption(&app).await;
+                    });
                 }
             }
         })
@@ -238,6 +247,14 @@ pub fn run() {
             interview_overlays::present_interview_overlay,
             interview_overlays::get_interview_overlay,
             interview_overlays::choose_interview_answer,
+            interview_overlays::close_live_caption,
+            interview_overlays::cancel_live_interview_from_overlay,
+            interview_overlays::open_gemini_teleprompter,
+            interview_overlays::present_live_teleprompter,
+            live_interview::get_live_interview_setup,
+            live_interview::get_live_interview_project_id,
+            live_interview::save_live_interview_project_id,
+            live_interview::remove_live_interview_project_id,
             live_interview::start_live_interview_capture,
             live_interview::stop_live_interview_capture,
             live_interview::match_live_interview,

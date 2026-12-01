@@ -1,13 +1,127 @@
-use crate::ai::{self, Provider};
+use crate::{
+    ai::{self, Provider},
+    notes::Database,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{sync::Mutex, time::Duration};
-use tauri::{AppHandle, WebviewWindow, ipc::Channel};
+use std::{collections::HashSet, sync::Mutex, time::Duration};
+use tauri::{AppHandle, Manager, WebviewWindow, ipc::Channel};
 
 type AbortGeneration = Box<dyn FnOnce() + Send>;
 static ACTIVE_GENERATION: Mutex<Option<AbortGeneration>> = Mutex::new(None);
 
 const MIN_MATCH: f32 = 0.56;
+const MIN_LOCAL_MATCH: f32 = 0.66;
+const GEMINI_FALLBACK_BELOW: f32 = 0.70;
+const LIVE_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
+const PROJECT_ID_KEYRING_USER: &str = "live.google_cloud_project";
+
+pub(crate) fn validate_project_id(project_id: &str) -> Result<&str, String> {
+    let project = project_id.trim();
+    if project.is_empty()
+        || project.len() > 63
+        || !project
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    {
+        return Err("Enter a valid Google Cloud project ID.".into());
+    }
+    Ok(project)
+}
+
+fn project_id_entry(app: &AppHandle) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(&app.config().identifier, PROJECT_ID_KEYRING_USER)
+        .map_err(|_| "Cannot open system credential store.".into())
+}
+
+fn read_saved_project_id(app: &AppHandle) -> Result<Option<String>, String> {
+    match project_id_entry(app)?.get_password() {
+        Ok(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed.to_owned()))
+            }
+        }
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err("Cannot read system credential store. Check system permissions.".into()),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveInterviewSetup {
+    project_id: Option<String>,
+    audio_consent: bool,
+    gemini_consent: bool,
+}
+
+#[tauri::command]
+pub async fn get_live_interview_setup(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<LiveInterviewSetup, String> {
+    ai::ensure_main(&window)?;
+    let config = ai::config(&app)?;
+    let project_id = tauri::async_runtime::spawn_blocking(move || read_saved_project_id(&app))
+        .await
+        .map_err(|_| "Unable to load Google Cloud project ID".to_string())??;
+    Ok(LiveInterviewSetup {
+        project_id,
+        audio_consent: config.live_stt_consent,
+        gemini_consent: config.live_gemini_consent,
+    })
+}
+
+#[tauri::command]
+pub async fn get_live_interview_project_id(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<Option<String>, String> {
+    ai::ensure_main(&window)?;
+    tauri::async_runtime::spawn_blocking(move || read_saved_project_id(&app))
+        .await
+        .map_err(|_| "Unable to load Google Cloud project ID".to_string())?
+}
+
+#[tauri::command]
+pub async fn save_live_interview_project_id(
+    app: AppHandle,
+    window: WebviewWindow,
+    project_id: String,
+) -> Result<String, String> {
+    ai::ensure_main(&window)?;
+    let validated = validate_project_id(&project_id)?.to_owned();
+    let saved = validated.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        project_id_entry(&app)?
+            .set_password(&validated)
+            .map_err(|_| {
+                "Could not save the Google Cloud project ID to the system credential store."
+                    .to_string()
+            })
+    })
+    .await
+    .map_err(|_| "Unable to save Google Cloud project ID".to_string())??;
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn remove_live_interview_project_id(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    ai::ensure_main(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        match project_id_entry(&app)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err("Could not remove the saved Google Cloud project ID.".into()),
+        }
+    })
+    .await
+    .map_err(|_| "Unable to update system credential store".to_string())?
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +136,97 @@ pub struct Candidate {
 pub struct Matches {
     candidates: Vec<Candidate>,
     matched: bool,
+    fallback: bool,
+}
+
+fn should_fallback(candidates: &[Candidate]) -> bool {
+    candidates
+        .first()
+        .is_none_or(|candidate| candidate.score < GEMINI_FALLBACK_BELOW)
+}
+
+fn normalize(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+fn bigrams(text: &str) -> HashSet<(char, char)> {
+    text.chars().zip(text.chars().skip(1)).collect()
+}
+
+fn local_score(query: &str, query_grams: &HashSet<(char, char)>, phrase: &str) -> f32 {
+    let phrase = normalize(phrase);
+    let length = phrase.chars().count();
+    if length < 2 {
+        return 0.0;
+    }
+    if query == phrase {
+        return 1.0;
+    }
+    if length >= 4 && query.contains(&phrase) {
+        return 0.93;
+    }
+
+    let phrase_grams = bigrams(&phrase);
+    let shared = query_grams.intersection(&phrase_grams).count();
+    if shared < 3 {
+        return 0.0;
+    }
+    2.0 * shared as f32 / (query_grams.len() + phrase_grams.len()) as f32
+}
+
+fn search_local_titles(
+    connection: &rusqlite::Connection,
+    transcript: &str,
+) -> Result<Vec<Candidate>, String> {
+    let query = normalize(transcript);
+    let query_grams = bigrams(&query);
+    let mut statement = connection
+        .prepare(
+            "SELECT n.id, n.title, substr(n.plain_text, 1, 180), COALESCE(m.data_json, '{}')
+         FROM notes n LEFT JOIN note_metadata m ON m.note_id = n.id
+         WHERE n.deleted_at IS NULL AND trim(n.plain_text) <> ''
+         AND COALESCE(json_extract(m.data_json, '$.searchEnabled'), 1) = 1",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    let mut candidates = Vec::new();
+    for row in rows {
+        let (id, title, preview, metadata) = row.map_err(|error| error.to_string())?;
+        let metadata: Value = serde_json::from_str(&metadata).map_err(|error| error.to_string())?;
+        let score = std::iter::once(title.as_str())
+            .chain(
+                metadata["triggerQuestions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            )
+            .map(|phrase| local_score(&query, &query_grams, phrase))
+            .fold(0.0, f32::max);
+        if score >= MIN_LOCAL_MATCH {
+            candidates.push(Candidate {
+                id,
+                title,
+                preview,
+                score,
+            });
+        }
+    }
+    candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+    candidates.truncate(3);
+    Ok(candidates)
 }
 
 #[tauri::command]
@@ -32,6 +237,19 @@ pub async fn match_live_interview(
 ) -> Result<Matches, String> {
     ai::ensure_main(&window)?;
     check_transcript(&transcript)?;
+    let local = {
+        let database = app.state::<Database>();
+        let connection = database.0.lock().map_err(|error| error.to_string())?;
+        search_local_titles(&connection, &transcript)?
+    };
+    if !local.is_empty() {
+        let fallback = should_fallback(&local);
+        return Ok(Matches {
+            candidates: local,
+            matched: true,
+            fallback,
+        });
+    }
     let candidates: Vec<_> = crate::semantic::search_for_interview(&app, transcript)
         .await?
         .into_iter()
@@ -45,9 +263,11 @@ pub async fn match_live_interview(
     let matched = candidates
         .first()
         .is_some_and(|candidate| candidate.score >= MIN_MATCH);
+    let fallback = !matched || should_fallback(&candidates);
     Ok(Matches {
         candidates,
         matched,
+        fallback,
     })
 }
 
@@ -90,17 +310,11 @@ pub async fn stream_live_interview_answer(
 ) -> Result<bool, String> {
     ai::ensure_main(&window)?;
     check_transcript(&transcript)?;
-    if !cloud_consent {
-        return Err("Allow sending the final transcript to Gemini for this session first".into());
-    }
-    let model = ai::config(&app)?.google_model;
-    if !model.starts_with("gemini-")
-        || model.len() > 120
-        || !model
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-    {
-        return Err("Select a Google text model in AI settings".into());
+    let config = ai::config(&app)?;
+    if !cloud_consent || !config.live_gemini_consent {
+        return Err(
+            "Allow sending low-match final transcripts to Gemini in AI settings first".into(),
+        );
     }
     let key = ai::read_key(&app, Provider::Google)?.ok_or("Save a Google API key first")?;
     let generation = {
@@ -111,12 +325,13 @@ pub async fn stream_live_interview_answer(
             abort();
         }
         let generation = tauri::async_runtime::spawn(async move {
-            let analysis = crate::interview::classify_live(&model, &key, &transcript).await?;
+            let analysis =
+                crate::interview::classify_live(LIVE_GEMINI_MODEL, &key, &transcript).await?;
             let questions: Vec<_> = analysis.questions().collect();
             if questions.is_empty() {
                 return Ok(false);
             }
-            generate(&model, &key, &transcript, &questions, on_delta).await?;
+            generate(LIVE_GEMINI_MODEL, &key, &transcript, &questions, on_delta).await?;
             Ok(true)
         });
         let abort_handle = generation.inner().abort_handle();
@@ -153,6 +368,8 @@ async fn generate(
     let mut generation = json!({"maxOutputTokens": 1024});
     if ["gemini-4-hydrogen", "gemini-4-neon"].contains(&model) {
         generation["thinkingConfig"] = json!({"thinkingLevel": "LOW"});
+    } else if model.starts_with("gemini-2.5-flash") {
+        generation["thinkingConfig"] = json!({"thinkingBudget": 0});
     }
     let mut response = reqwest::Client::builder().timeout(Duration::from_secs(40))
         .connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none())
@@ -204,6 +421,56 @@ async fn generate(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn searches_local_question_bank_without_embeddings_and_respects_search_settings() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("../migrations/001_notes.sql"))
+            .unwrap();
+        connection
+            .execute_batch(include_str!("../migrations/003_note_metadata.sql"))
+            .unwrap();
+        for (id, title, deleted) in [
+            ("visible", "転職理由", None),
+            ("trigger", "働き方", None),
+            ("hidden", "転職理由", None),
+            ("deleted", "転職理由", Some("now")),
+        ] {
+            connection.execute(
+                "INSERT INTO notes (id,title,content_json,plain_text,created_at,updated_at,deleted_at)
+                 VALUES (?1,?2,'{}','answer','now','now',?3)",
+                rusqlite::params![id, title, deleted],
+            ).unwrap();
+        }
+        for (id, metadata) in [
+            (
+                "trigger",
+                json!({"triggerQuestions":["転職理由を教えてください"]}),
+            ),
+            ("hidden", json!({"searchEnabled":false})),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO note_metadata VALUES (?1,?2,1,'now')",
+                    rusqlite::params![id, metadata.to_string()],
+                )
+                .unwrap();
+        }
+        let candidates = search_local_titles(&connection, "転職理由を教えてください。").unwrap();
+        assert_eq!(
+            candidates
+                .iter()
+                .map(|candidate| candidate.id.as_str())
+                .collect::<Vec<_>>(),
+            ["trigger", "visible"]
+        );
+        assert!(
+            search_local_titles(&connection, "もしもし")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -215,6 +482,32 @@ mod tests {
         );
         assert!(stream_line(b": keepalive").unwrap().is_none());
     }
+    #[test]
+    fn triggers_gemini_fallback_when_top_score_is_below_0_70() {
+        let candidate = |score| Candidate {
+            id: "1".into(),
+            title: "Title".into(),
+            preview: "Preview".into(),
+            score,
+        };
+        assert!(should_fallback(&[]));
+        assert!(should_fallback(&[candidate(0.69)]));
+        assert!(!should_fallback(&[candidate(0.70)]));
+        assert!(!should_fallback(&[candidate(0.93)]));
+    }
+
+    #[test]
+    fn validates_google_cloud_project_ids() {
+        assert_eq!(
+            validate_project_id("  demo-project-123 ").unwrap(),
+            "demo-project-123"
+        );
+        assert!(validate_project_id("").is_err());
+        assert!(validate_project_id("   ").is_err());
+        assert!(validate_project_id("Demo-Project").is_err());
+        assert!(validate_project_id("demo/project").is_err());
+        assert!(validate_project_id(&"a".repeat(64)).is_err());
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -224,7 +517,7 @@ pub struct CaptionEvent {
 }
 
 #[tauri::command]
-pub fn start_live_interview_capture(
+pub async fn start_live_interview_capture(
     app: AppHandle,
     window: WebviewWindow,
     locale: String,
@@ -237,31 +530,37 @@ pub fn start_live_interview_capture(
     if !["ja-JP", "en-US", "cmn-Hans-CN"].contains(&locale.as_str()) {
         return Err("Unsupported caption language".into());
     }
-    if !audio_consent {
-        return Err(
-            "Allow sending the selected audio source to Google Cloud Speech-to-Text V2 for this session.".into(),
-        );
+    let config = ai::config(&app)?;
+    if !audio_consent || !config.live_stt_consent {
+        return Err("Configure Google Cloud Speech-to-Text consent in AI settings first.".into());
     }
-    let project = project_id.trim();
-    if project.is_empty()
-        || project.len() > 63
-        || !project
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-    {
-        return Err("Enter a valid Google Cloud project ID.".into());
-    }
+    let project = if project_id.trim().is_empty() {
+        let lookup_app = app.clone();
+        let saved =
+            tauri::async_runtime::spawn_blocking(move || read_saved_project_id(&lookup_app))
+                .await
+                .map_err(|_| "Unable to load Google Cloud project ID".to_string())??
+                .unwrap_or_default();
+        validate_project_id(&saved)?.to_owned()
+    } else {
+        let validated = validate_project_id(&project_id)?.to_owned();
+        let save_app = app.clone();
+        let to_save = validated.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = project_id_entry(&save_app).and_then(|entry| {
+                entry
+                    .set_password(&to_save)
+                    .map_err(|error| error.to_string())
+            });
+        })
+        .await;
+        validated
+    };
     #[cfg(target_os = "macos")]
-    return crate::google_speech::start(
-        app,
-        project.to_owned(),
-        locale,
-        microphone_test,
-        on_caption,
-    );
+    return crate::google_speech::start(app, project, locale, microphone_test, on_caption);
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, microphone_test, on_caption);
+        let _ = (app, project, microphone_test, on_caption);
         Err("Live system audio captions are available on macOS".into())
     }
 }

@@ -139,6 +139,8 @@ private final class NativeTeleprompterController: NSObject {
     private weak var prompterTextView: NSTextView?
     private var readableTextLength = 0
     var hovered = false
+    /// True while a live answer is still being generated; auto-close waits until it finishes.
+    var streaming = false
 
     private func notchWidth(for screen: NSScreen) -> CGFloat {
         guard let left = screen.auxiliaryTopLeftArea,
@@ -254,25 +256,8 @@ private final class NativeTeleprompterController: NSObject {
             value: voiceFollow ? NSColor.white.withAlphaComponent(0.42) : NSColor.white,
             range: NSRange(location: 0, length: textView.string.utf16.count)
         )
-        textView.layoutManager?.ensureLayout(for: textView.textContainer!)
-        let layoutManager = textView.layoutManager
-        let usedText = layoutManager?.usedRect(for: textView.textContainer!).maxY ?? 0
-        textEndOffset = textView.textContainerInset.height + usedText
-        if let layoutManager, !textView.string.isEmpty {
-            let finalCharacter = NSRange(location: textView.string.utf16.count - 1, length: 1)
-            let finalGlyph = layoutManager.glyphRange(forCharacterRange: finalCharacter, actualCharacterRange: nil).location
-            let finalLine = layoutManager.lineFragmentRect(forGlyphAt: finalGlyph, effectiveRange: nil)
-            // Three blank lines are appended after the readable text. Their final
-            // line is the stable close marker, independent of visible glyph bounds.
-            closeOffset = textView.textContainerInset.height + finalLine.maxY
-        } else {
-            closeOffset = 0
-        }
         textView.frame.size.width = scrollWidth
-        textView.frame.size.height = max(
-            scroll.contentSize.height,
-            textEndOffset + scroll.contentSize.height
-        )
+        relayout(textView, in: scroll)
         scroll.documentView = textView
         prompterTextView = textView
         island.addSubview(scroll)
@@ -352,6 +337,51 @@ private final class NativeTeleprompterController: NSObject {
         panel?.sharingType = protected ? .none : .readOnly
     }
 
+    private func relayout(_ textView: NSTextView, in scroll: NSScrollView) {
+        textView.layoutManager?.ensureLayout(for: textView.textContainer!)
+        let layoutManager = textView.layoutManager
+        let usedText = layoutManager?.usedRect(for: textView.textContainer!).maxY ?? 0
+        textEndOffset = textView.textContainerInset.height + usedText
+        if let layoutManager, !textView.string.isEmpty {
+            let finalCharacter = NSRange(location: textView.string.utf16.count - 1, length: 1)
+            let finalGlyph = layoutManager.glyphRange(forCharacterRange: finalCharacter, actualCharacterRange: nil).location
+            let finalLine = layoutManager.lineFragmentRect(forGlyphAt: finalGlyph, effectiveRange: nil)
+            // Blank lines are appended after the readable text. Their final
+            // line is the stable close marker, independent of visible glyph bounds.
+            closeOffset = textView.textContainerInset.height + finalLine.maxY
+        } else {
+            closeOffset = 0
+        }
+        textView.frame.size.height = max(
+            scroll.contentSize.height,
+            textEndOffset + scroll.contentSize.height
+        )
+    }
+
+    /// Replaces the body of the open teleprompter while keeping the reading position.
+    /// Returns false when the panel was closed by the user.
+    func updateStreamingText(_ text: String) -> Bool {
+        guard panel != nil, let scroll = scrollView, let textView = prompterTextView else { return false }
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let readable = body.isEmpty ? " " : body
+        let font = textView.font ?? .systemFont(ofSize: 25, weight: .medium)
+        let paragraph = textView.defaultParagraphStyle ?? NSParagraphStyle.default
+        readableTextLength = readable.utf16.count
+        textView.string = readable + "\n\n"
+        let range = NSRange(location: 0, length: textView.string.utf16.count)
+        textView.textStorage?.addAttributes([
+            .font: font,
+            .paragraphStyle: paragraph,
+            .foregroundColor: NSColor.white,
+        ], range: range)
+        relayout(textView, in: scroll)
+        var origin = scroll.contentView.bounds.origin
+        origin.y = scrollPosition
+        scroll.contentView.scroll(to: origin)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        return true
+    }
+
     private func startScrolling() {
         timer?.invalidate()
         lastTick = ProcessInfo.processInfo.systemUptime
@@ -384,7 +414,7 @@ private final class NativeTeleprompterController: NSObject {
             if !manualEnd, autoClose, let finishedAt = voiceFinishedAt, now - finishedAt >= 2 {
                 collapseAndClose()
             }
-        } else if !manualEnd && autoClose && (maximum <= 0 || origin.y >= min(maximum, closeOffset)) {
+        } else if !manualEnd && autoClose && !streaming && (maximum <= 0 || origin.y >= min(maximum, closeOffset)) {
             collapseAndClose()
         }
     }
@@ -404,7 +434,10 @@ private final class NativeTeleprompterController: NSObject {
         playButton?.title = isPlaying ? "Ⅱ" : "▶"
     }
 
-    @objc private func closePressed() { collapseAndClose() }
+    @objc private func closePressed() {
+        streaming = false
+        collapseAndClose()
+    }
 
     private func bracketCueRanges(in value: String) -> [NSRange] {
         let fullRange = NSRange(location: 0, length: value.utf16.count)
@@ -778,6 +811,7 @@ private final class NativeTeleprompterController: NSObject {
         scriptSectionEnds = []
         speechContext = []
         voiceFinishedAt = nil
+        streaming = false
     }
 }
 
@@ -824,6 +858,21 @@ public func notesShowNativeTeleprompter(
     }
     if Thread.isMainThread { open() } else { DispatchQueue.main.sync(execute: open) }
     return opened
+}
+
+@_cdecl("notes_update_native_teleprompter")
+public func notesUpdateNativeTeleprompter(_ textPointer: UnsafePointer<CChar>) -> Int32 {
+    let text = String(cString: textPointer)
+    var updated: Int32 = 0
+    let update = { updated = NativeTeleprompterController.shared.updateStreamingText(text) ? 1 : 0 }
+    if Thread.isMainThread { update() } else { DispatchQueue.main.sync(execute: update) }
+    return updated
+}
+
+@_cdecl("notes_set_native_teleprompter_streaming")
+public func notesSetNativeTeleprompterStreaming(_ streaming: Int32) {
+    let update = { NativeTeleprompterController.shared.streaming = streaming != 0 }
+    if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
 }
 
 @_cdecl("notes_set_native_teleprompter_capture_protected")

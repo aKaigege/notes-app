@@ -1,8 +1,11 @@
 import { useUIStore, type AppLanguage } from "../stores/uiStore";
 
 const en = {
-  liveVectorHint: "Live matching uses your saved local vector index. With Google Embedding enabled, final transcripts are sent to Google to create query vectors.",
+  liveVectorHint: "Live matching checks note titles and trigger questions locally first. Broader matching uses your saved vector index. With Google Embedding enabled, final transcripts are sent to Google to create query vectors.",
   liveSttProject: "Google Cloud project ID",
+  liveSttProjectSaved: "Project ID saved securely · No need to enter it again.",
+  liveRemoveSttProject: "Remove saved project ID",
+  liveSetupRequired: "Configure Google Cloud project ID and speech recognition consent in AI Settings first.",
   liveSttConsent: "Allow sending the selected app audio or test microphone audio to Google Cloud Speech-to-Text V2 for this session (Tokyo). Requires Application Default Credentials.",
   liveOpen: "Open live interview teleprompter",
   liveTitle: "Live interview",
@@ -279,8 +282,11 @@ const en = {
 type Messages = { [K in keyof typeof en]: string };
 const zhCN: Messages = {
   ...en,
-  liveVectorHint: "实时匹配使用已保存的本地向量索引。启用 Google Embedding 后会将最终转写发送给 Google 生成查询向量。",
+  liveVectorHint: "实时匹配先查本地笔记标题和触发问题，未命中时再查已保存的向量索引。启用 Google Embedding 后会将最终转写发送给 Google 生成查询向量。",
   liveSttProject: "Google Cloud 项目 ID",
+  liveSttProjectSaved: "项目 ID 已保存，无需重新输入。",
+  liveRemoveSttProject: "移除已保存的项目 ID",
+  liveSetupRequired: "请先在 AI 设置中配置 Google Cloud 项目 ID 并开启语音识别授权。",
   liveSttConsent: "允许本次会话将所选会议应用音频或测试麦克风音频发送给 Google Cloud Speech-to-Text V2（东京）。需要配置应用默认凭据（ADC）。",
   liveOpen: "打开实时面试提词器",
   liveTitle: "实时面试",
@@ -537,8 +543,11 @@ const zhCN: Messages = {
 };
 const zhTW: Messages = {
   ...zhCN,
-  liveVectorHint: "即時比對使用已儲存的本機向量索引。啟用 Google Embedding 後會將最終轉錄傳送給 Google 產生查詢向量。",
+  liveVectorHint: "即時比對先查本機筆記標題和觸發問題，再查已儲存的向量索引。啟用 Google Embedding 後會將最終轉錄傳送給 Google 產生查詢向量。",
   liveSttProject: "Google Cloud 專案 ID",
+  liveSttProjectSaved: "專案 ID 已儲存，無需重新輸入。",
+  liveRemoveSttProject: "移除已儲存的專案 ID",
+  liveSetupRequired: "請先在 AI 設定中設定 Google Cloud 專案 ID 並開啟語音辨識授權。",
   liveSttConsent: "允許本次工作階段將所選會議應用程式音訊或測試麥克風音訊傳送給 Google Cloud Speech-to-Text V2（東京）。需要設定應用程式預設憑證（ADC）。",
   liveOpen: "開啟即時面試提詞器",
   liveTitle: "即時面試",
@@ -782,8 +791,11 @@ const zhTW: Messages = {
 };
 const ja: Messages = {
   ...en,
-  liveVectorHint: "保存済みローカルベクトル索引で照合します。Google Embedding が有効な場合、確定字幕を Google に送り、検索ベクトルを生成します。",
+  liveVectorHint: "ノートのタイトルと質問例を先に照合し、見つからなければ保存済みベクトル索引で検索します。Google Embedding が有効な場合、確定字幕を Google に送り、検索ベクトルを生成します。",
   liveSttProject: "Google Cloud プロジェクト ID",
+  liveSttProjectSaved: "プロジェクト ID は保存済みです。再入力は不要です。",
+  liveRemoveSttProject: "保存した ID を削除",
+  liveSetupRequired: "先に AI 設定で Google Cloud プロジェクト ID と音声認識の同意を設定してください。",
   liveSttConsent: "このセッションの選択した会議アプリまたはテスト用マイクの音声を Google Cloud Speech-to-Text V2（東京）へ送信する。ADC の設定が必要です。",
   liveOpen: "面接テレプロンプターを開く",
   liveTitle: "ライブ面接",
