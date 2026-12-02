@@ -5,12 +5,13 @@ import { AIModelSelect } from "./AIModelSelect";
 import { useEffect, useRef, useState } from "react";
 import { aiRepository } from "../../repositories/aiRepository";
 import { liveInterviewRepository } from "../../repositories/liveInterviewRepository";
+import type { Folder } from "../../types/notes";
 import type { AIConfig, AIProvider, AISettings, CloudAIProvider } from "../../types/ai";
 import { providerName, savedKey, modelField, selectedModel, hasCloudConsent } from "../../services/aiService";
 import { useI18n } from "../../i18n";
 import "../metadata/metadata.css";
 import "./ai.css";
-export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => void; liveInterview?: ReturnType<typeof useLiveInterview> }) {
+export function AISettingsDialog({ onClose, liveInterview, folders = [] }: { onClose: () => void; liveInterview?: ReturnType<typeof useLiveInterview>; folders?: Folder[] }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useState<AISettings | null>(null);
@@ -137,6 +138,23 @@ export function AISettingsDialog({ onClose, liveInterview }: { onClose: () => vo
             <input type="checkbox" checked={Boolean(config.liveGeminiConsent)} onChange={(event) => setConfig({ ...config, liveGeminiConsent: event.target.checked })} />
             {t("liveConsent")}
           </label>
+          <fieldset className="career-sources">
+            <legend>{t("careerSources")}</legend>
+            <p className="metadata-hint">{t("careerSourcesHint")}</p>
+            {folders.length ? <div className="career-folder-list">
+              {folders.map((folder) => <label key={folder.id} className="ai-consent">
+                <input type="checkbox" checked={(config.careerFolderIds ?? []).includes(folder.id)} onChange={(event) => {
+                  const selected = (config.careerFolderIds ?? []).filter((id) => id !== folder.id);
+                  setConfig({ ...config, careerFolderIds: event.target.checked ? [...selected, folder.id] : selected });
+                }} />{folder.name}
+              </label>)}
+            </div> : <p className="metadata-hint">{t("careerSourcesEmpty")}</p>}
+            <label className="ai-consent">
+              <input type="checkbox" checked={Boolean(config.careerGeminiConsent)}
+                onChange={(event) => setConfig({ ...config, careerGeminiConsent: event.target.checked })} />
+              {t("careerGeminiConsent")}
+            </label>
+          </fieldset>
           {liveInterview && <details className="live-replay">
             <summary>{t("liveReplay")}</summary>
             <div className="live-replay-controls">

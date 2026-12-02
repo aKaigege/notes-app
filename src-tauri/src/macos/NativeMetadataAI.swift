@@ -6,9 +6,9 @@ import FoundationModels
 private struct GeneratedMetadata {
     @Guide(description: "1–3 reusable categories for the note's main intent, at most 5. Reuse matching existingTags exactly. Exclude incidental background terms.")
     var tags: [String]
-    @Guide(description: "3–6 short search phrases for the main intent and key reasons, at most 8. Do not copy tags or list incidental nouns. Fewer is better than irrelevant entries.")
+    @Guide(description: "2–4 specific search phrases for the main intent, at most 8. Do not copy tags or list incidental nouns. Fewer is better than irrelevant entries.")
     var keywords: [String]
-    @Guide(description: "3–5 distinct interviewer/questioner expressions that this answer fully addresses, at most 8. Questions, requests and short topic prompts are allowed; no question mark is required. Reject adjacent intents needing missing facts and copied answer statements. Keep the main intent, questioner perspective and note language.")
+    @Guide(description: "1–3 concrete interviewer expressions for one main intent, at most 8. Specify both the subject and what is asked. Reject generic questions, adjacent intents, and any request the note cannot answer directly. Keep the note language.")
     var triggerQuestions: [String]
 
 }

@@ -33,6 +33,17 @@ describe("AI settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(repo.saveSettings).toHaveBeenCalledWith({ ...config, provider: "google", cloudConsentProviders: ["google"] }, undefined));
   });
+  it("saves selected career folders and independent sharing consent", async () => {
+    render(<AISettingsDialog onClose={() => {}} folders={[{ id: "project-folder", name: "EasyBI", sortOrder: 0 }]} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "EasyBI" }));
+    const consent = screen.getByRole("checkbox", { name: /sending up to two relevant note excerpts/ });
+    expect(consent).not.toBeChecked();
+    fireEvent.click(consent);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(repo.saveSettings).toHaveBeenCalledWith({
+      ...config, careerFolderIds: ["project-folder"], careerGeminiConsent: true,
+    }, undefined));
+  });
   it("shows the actual prompt read-only", async () => {
     render(<AISettingsDialog onClose={() => {}} />);
     await screen.findByLabelText("Provider");

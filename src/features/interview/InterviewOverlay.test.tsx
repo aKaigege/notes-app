@@ -66,7 +66,7 @@ it("renders transcript text with a close button and resize handle in the caption
   expect(shell.style.getPropertyValue("--live-caption-font-size")).toBe("24px");
 });
 
-it("presents three expanded stickers with previews and hides them after five seconds", async () => {
+it("presents three expanded stickers with previews and hides them after ten seconds", async () => {
   history.replaceState(null, "", "?kind=choices");
   vi.useFakeTimers();
   try {
@@ -76,7 +76,7 @@ it("presents three expanded stickers with previews and hides them after five sec
         { id: "b", title: "Second match", preview: "Second excerpt", score: 0.8 },
         { id: "c", title: "Third match", preview: "Third excerpt", score: 0.7 },
       ],
-      expiresAt: Date.now() + 5000,
+      expiresAt: Date.now() + 10_000,
     });
     vi.mocked(repo.choose).mockResolvedValue();
     await act(async () => { render(<InterviewOverlay />); });
@@ -84,14 +84,14 @@ it("presents three expanded stickers with previews and hides them after five sec
     expect(screen.getAllByRole("button")).toHaveLength(3);
     expect(choice.classList.contains("sticky-shell")).toBe(true);
     expect(screen.getByText("Second excerpt")).toBeTruthy();
-    expect(screen.getAllByText("5s")).toHaveLength(3);
+    expect(screen.getAllByText("10s")).toHaveLength(3);
     localStorage.setItem("notes.prompterFontSize", "32");
     localStorage.setItem("notes.prompterScrollMode", "voice");
     localStorage.setItem("notes.prompterSpeechLanguage", "ja");
     fireEvent.click(choice);
     expect(repo.choose).toHaveBeenCalledWith("b", expect.objectContaining({ fontSize: 32, voiceFollow: true, speechLocale: "ja" }));
 
-    act(() => vi.advanceTimersByTime(4000));
+    act(() => vi.advanceTimersByTime(9000));
     expect(screen.getAllByText("1s")).toHaveLength(3);
     act(() => vi.advanceTimersByTime(1000));
     expect(screen.queryByRole("button")).toBeNull();
@@ -103,7 +103,7 @@ it("presents three expanded stickers with previews and hides them after five sec
   }
 });
 
-it("shows the Gemini classifying card with a Cancel button in the bottom-right choices overlay", async () => {
+it("shows the Gemini classifying card with a Cancel button in the top-center choices overlay", async () => {
   history.replaceState(null, "", "?kind=choices");
   vi.mocked(repo.overlay).mockResolvedValue({
     candidates: [],
@@ -121,7 +121,7 @@ it("streams Gemini reply text above local candidates and opens the teleprompter 
   history.replaceState(null, "", "?kind=choices");
   vi.mocked(repo.overlay).mockResolvedValue({
     candidates: [{ id: "a", title: "Local answer", preview: "Local excerpt", score: 0.62 }],
-    expiresAt: Date.now() + 5000,
+    expiresAt: Date.now() + 10_000,
     pending: { status: "Generating with Gemini…", title: "Gemini draft", text: "Direct answer first.", streaming: true },
   });
   vi.mocked(repo.openGeminiTeleprompter).mockResolvedValue();

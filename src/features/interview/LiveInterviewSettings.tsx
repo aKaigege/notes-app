@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { liveInterviewRepository as repo, type CaptionEvent, type LivePendingAnswer } from "../../repositories/liveInterviewRepository";
-import { isCaptionOnly, parseRecallFlowFinals, updateCaption } from "../../services/liveInterview";
+import { INTERVIEW_CHOICES_TIMEOUT_MS, INTERVIEW_FRAGMENT_PAUSE_MS, INTERVIEW_QUESTION_PAUSE_MS, isCaptionOnly, isInterviewQuestion, parseRecallFlowFinals, updateCaption } from "../../services/liveInterview";
 import { readLiveCaptionSize, readTeleprompterOptions } from "../../stores/uiStore";
 import { useI18n } from "../../i18n";
 
@@ -25,6 +25,14 @@ export function useLiveInterview() {
   const session = useRef(0);
   const turn = useRef(0);
   const choicesTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const questionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fragments = useRef("");
+  const awaitingFinal = useRef(false);
+  const resetQuestion = useCallback(() => {
+    clearTimeout(questionTimer.current);
+    fragments.current = "";
+    awaitingFinal.current = false;
+  }, []);
   const onGeminiOpened = useRef<(() => void) | null>(null);
 
   const setCaptureState = useCallback((nextState: "idle" | "starting" | "running") => {
@@ -36,12 +44,14 @@ export function useLiveInterview() {
     session.current++;
     turn.current++;
     clearTimeout(choicesTimer.current);
-  }, []);
+    resetQuestion();
+  }, [resetQuestion]);
 
   const stop = useCallback(async () => {
     session.current++;
     turn.current++;
     clearTimeout(choicesTimer.current);
+    resetQuestion();
     setCaptureState("idle");
     setReplaying(false);
     setStatus("");
@@ -56,7 +66,7 @@ export function useLiveInterview() {
     } catch (reason) {
       setError(String(reason));
     }
-  }, [setCaptureState]);
+  }, [resetQuestion, setCaptureState]);
 
   const refreshSetup = useCallback(async () => {
     try {
@@ -100,6 +110,7 @@ export function useLiveInterview() {
       session.current++;
       turn.current++;
       clearTimeout(choicesTimer.current);
+      resetQuestion();
       setCaptureState("idle");
       setReplaying(false);
       setStatus("");
@@ -117,7 +128,7 @@ export function useLiveInterview() {
       disposed = true;
       unlisten?.();
     };
-  }, [setCaptureState]);
+  }, [resetQuestion, setCaptureState]);
 
   useEffect(() => {
     let disposed = false;
@@ -167,7 +178,7 @@ export function useLiveInterview() {
       const willUseGemini = shouldFallback && cloudAllowed.current;
       const title = t("liveGeminiAnswer");
       let activeCandidates = result.matched ? result.candidates : [];
-      let choicesExpiresAt: number | null = result.matched ? Date.now() + 5000 : null;
+      let choicesExpiresAt: number | null = result.matched ? Date.now() + INTERVIEW_CHOICES_TIMEOUT_MS : null;
       let pendingAnswer: LivePendingAnswer | null = willUseGemini
         ? { status: t("liveClassifying"), streaming: true }
         : null;
@@ -201,7 +212,7 @@ export function useLiveInterview() {
         }
       };
 
-      if (result.matched) {
+      function scheduleChoicesExpiry() {
         clearTimeout(choicesTimer.current);
         choicesTimer.current = setTimeout(() => {
           activeCandidates = [];
@@ -213,7 +224,11 @@ export function useLiveInterview() {
           } else {
             void repo.present("choices", null).catch(showError);
           }
-        }, 5000);
+        }, INTERVIEW_CHOICES_TIMEOUT_MS);
+      }
+
+      if (result.matched) {
+        scheduleChoicesExpiry();
         await syncChoices();
         if (current !== turn.current) return;
         if (!willUseGemini) {
@@ -234,6 +249,7 @@ export function useLiveInterview() {
       setStatus(t("liveClassifying"));
       const prompterOptions = readTeleprompterOptions(appLocale);
       let generated = "";
+      let sourceTitles: string[] = [];
       let openedPrompter = false;
       let prompterClosed = false;
       let flushing = false;
@@ -278,11 +294,27 @@ export function useLiveInterview() {
               dirty = true;
               void flushPrompter();
             } else {
-              pendingAnswer = { status: t("liveGenerating"), title, text: generated, streaming: true };
+              pendingAnswer = { status: t("liveGenerating"), title, text: generated, streaming: true, ...(sourceTitles.length ? { sources: sourceTitles } : {}) };
               choicesDirty = true;
               void flushChoices();
             }
           }
+        }, (sources) => {
+          if (current !== turn.current || !cloudAllowed.current) return;
+          sourceTitles = sources;
+          if (sources.length && pendingAnswer?.text) {
+            pendingAnswer = { ...pendingAnswer, sources };
+            choicesDirty = true;
+            void flushChoices();
+          }
+        }, (candidates) => {
+          if (current !== turn.current || !cloudAllowed.current) return;
+          activeCandidates = candidates;
+          clearTimeout(choicesTimer.current);
+          choicesExpiresAt = candidates.length ? Date.now() + INTERVIEW_CHOICES_TIMEOUT_MS : null;
+          if (candidates.length) scheduleChoicesExpiry();
+          choicesDirty = true;
+          void flushChoices();
         });
         if (current === turn.current) {
           onGeminiOpened.current = null;
@@ -292,7 +324,7 @@ export function useLiveInterview() {
               void repo.presentTeleprompter(title, generated, prompterOptions, false, true).catch(showError);
             }
           } else if (answered && generated.trim()) {
-            pendingAnswer = { status: "", title, text: generated, streaming: false };
+            pendingAnswer = { status: "", title, text: generated, streaming: false, ...(sourceTitles.length ? { sources: sourceTitles } : {}) };
             choicesDirty = true;
             await flushChoices();
           } else if (pendingAnswer !== null) {
@@ -300,7 +332,7 @@ export function useLiveInterview() {
             choicesDirty = true;
             await flushChoices();
           }
-          setStatus(answered ? "" : t("liveNoRequest"));
+          setStatus(answered ? "" : activeCandidates.length ? t("liveChoose") : t("liveNoRequest"));
         }
       } catch (streamError) {
         if (current === turn.current) {
@@ -330,13 +362,30 @@ export function useLiveInterview() {
     if (event.kind === "running") {
       setCaptureState("running");
     } else if (event.kind === "error") {
+      resetQuestion();
       setCaptureState("idle");
       setError(event.text);
       void repo.present("caption", null).catch(showError);
     } else {
       caption.current = updateCaption(caption.current, event);
       void showCaption().catch(showError);
-      if (event.kind === "final" && !isCaptionOnly(event.text)) void processFinal(event.text.trim());
+      if (event.kind === "interim") {
+        if (!event.text.trim() || !fragments.current) return;
+        awaitingFinal.current = true;
+      } else {
+        awaitingFinal.current = false;
+        if (isCaptionOnly(event.text)) return;
+        fragments.current = [fragments.current, event.text.trim()].filter(Boolean).join(" ");
+        if (fragments.current.length > 2000) fragments.current = event.text.trim().slice(0, 2000);
+      }
+      clearTimeout(questionTimer.current);
+      const ready = !awaitingFinal.current && isInterviewQuestion(fragments.current);
+      questionTimer.current = setTimeout(() => {
+        const question = fragments.current;
+        const complete = !awaitingFinal.current && isInterviewQuestion(question);
+        resetQuestion();
+        if (complete) void processFinal(question);
+      }, ready ? INTERVIEW_QUESTION_PAUSE_MS : INTERVIEW_FRAGMENT_PAUSE_MS);
     }
   }
 
@@ -345,6 +394,7 @@ export function useLiveInterview() {
     const current = ++session.current;
     turn.current++;
     clearTimeout(choicesTimer.current);
+    resetQuestion();
     setError("");
     setStatus("");
     setReplaying(false);

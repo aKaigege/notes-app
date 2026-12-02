@@ -72,7 +72,7 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.live-choice-list { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; height: 100vh; }
+.live-choice-list { display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; height: 100vh; }
 .live-choice.sticky-shell {
   width: 100%;
   height: 84px;
@@ -180,3 +180,12 @@
 .live-script button { background: transparent; border: 0; color: inherit; cursor: pointer; }
 .live-script p { margin: 0; white-space: pre-wrap; font-weight: 400; }
 .live-overlay-error { display: block; color: #fff; background: #652b1d; padding: 3px 6px; }
+.live-pending-sources {
+  font-size: 11px;
+  color: rgba(255, 255, 255, .72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-choice-question { display: block; margin: 4px 12px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; opacity: .75; }

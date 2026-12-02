@@ -1,6 +1,11 @@
 import { useUIStore, type AppLanguage } from "../stores/uiStore";
 
 const en = {
+  careerSources: "Career sources",
+  careerSourcesHint: "Select folders containing your real project experience. Uses the saved vector index and requires Google Embedding and Gemini fallback consent.",
+  careerSourcesEmpty: "Create a folder to use it as a career source.",
+  careerGeminiConsent: "Allow sending up to two relevant note excerpts from these folders to Gemini for interview answers.",
+  careerSourceLabel: "Career sources",
   liveVectorHint: "Live matching checks note titles and trigger questions locally first. Broader matching uses your saved vector index. With Google Embedding enabled, final transcripts are sent to Google to create query vectors.",
   liveSttProject: "Google Cloud project ID",
   liveSttProjectSaved: "Project ID saved securely · No need to enter it again.",
@@ -282,6 +287,11 @@ const en = {
 type Messages = { [K in keyof typeof en]: string };
 const zhCN: Messages = {
   ...en,
+  careerSources: "履历来源",
+  careerSourcesHint: "选择存放真实项目经历的文件夹。使用已保存的向量索引，并需要启用 Google Embedding 和 Gemini 兜底。",
+  careerSourcesEmpty: "创建文件夹后即可选为履历来源。",
+  careerGeminiConsent: "允许将所选文件夹中最多两段相关笔记正文发送给 Gemini，用于回答面试问题。",
+  careerSourceLabel: "履历来源",
   liveVectorHint: "实时匹配先查本地笔记标题和触发问题，未命中时再查已保存的向量索引。启用 Google Embedding 后会将最终转写发送给 Google 生成查询向量。",
   liveSttProject: "Google Cloud 项目 ID",
   liveSttProjectSaved: "项目 ID 已保存，无需重新输入。",
@@ -543,6 +553,11 @@ const zhCN: Messages = {
 };
 const zhTW: Messages = {
   ...zhCN,
+  careerSources: "履歷來源",
+  careerSourcesHint: "選擇存放真實專案經歷的資料夾。使用已儲存的向量索引，並需啟用 Google Embedding 和 Gemini 備援。",
+  careerSourcesEmpty: "建立資料夾後即可選為履歷來源。",
+  careerGeminiConsent: "允許將所選資料夾中最多兩段相關筆記正文傳送給 Gemini，用來回答面試問題。",
+  careerSourceLabel: "履歷來源",
   liveVectorHint: "即時比對先查本機筆記標題和觸發問題，再查已儲存的向量索引。啟用 Google Embedding 後會將最終轉錄傳送給 Google 產生查詢向量。",
   liveSttProject: "Google Cloud 專案 ID",
   liveSttProjectSaved: "專案 ID 已儲存，無需重新輸入。",
@@ -791,6 +806,11 @@ const zhTW: Messages = {
 };
 const ja: Messages = {
   ...en,
+  careerSources: "経歴の参照元",
+  careerSourcesHint: "実際のプロジェクト経験を記したフォルダを選びます。保存済みベクトル索引を使い、Google Embedding と Gemini 補助の許可が必要です。",
+  careerSourcesEmpty: "フォルダを作成すると経歴の参照元に選択できます。",
+  careerGeminiConsent: "面接回答のため、選択したフォルダから関連するノート本文を最大2件 Gemini に送信することを許可します。",
+  careerSourceLabel: "経歴の参照元",
   liveVectorHint: "ノートのタイトルと質問例を先に照合し、見つからなければ保存済みベクトル索引で検索します。Google Embedding が有効な場合、確定字幕を Google に送り、検索ベクトルを生成します。",
   liveSttProject: "Google Cloud プロジェクト ID",
   liveSttProjectSaved: "プロジェクト ID は保存済みです。再入力は不要です。",

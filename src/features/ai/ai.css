@@ -302,3 +302,8 @@
     flex-wrap: wrap;
     gap: 8px;
 }
+.career-folder-list {
+  max-height: 10rem;
+  overflow-y: auto;
+  margin-block: 6px;
+}

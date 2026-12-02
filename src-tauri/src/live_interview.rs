@@ -10,7 +10,6 @@ use tauri::{AppHandle, Manager, WebviewWindow, ipc::Channel};
 type AbortGeneration = Box<dyn FnOnce() + Send>;
 static ACTIVE_GENERATION: Mutex<Option<AbortGeneration>> = Mutex::new(None);
 
-const MIN_MATCH: f32 = 0.56;
 const MIN_LOCAL_MATCH: f32 = 0.66;
 const GEMINI_FALLBACK_BELOW: f32 = 0.80;
 const LIVE_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
@@ -130,6 +129,8 @@ pub struct Candidate {
     title: String,
     preview: String,
     score: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -221,6 +222,7 @@ fn search_local_titles(
                 title,
                 preview,
                 score,
+                question: None,
             });
         }
     }
@@ -237,6 +239,10 @@ pub async fn match_live_interview(
 ) -> Result<Matches, String> {
     ai::ensure_main(&window)?;
     check_transcript(&transcript)?;
+    retrieve_live_question(&app, transcript).await
+}
+
+async fn retrieve_live_question(app: &AppHandle, transcript: String) -> Result<Matches, String> {
     let local = {
         let database = app.state::<Database>();
         let connection = database.0.lock().map_err(|error| error.to_string())?;
@@ -250,7 +256,7 @@ pub async fn match_live_interview(
             fallback,
         });
     }
-    let candidates: Vec<_> = crate::semantic::search_for_interview(&app, transcript)
+    let candidates: Vec<_> = crate::semantic::search_for_interview(app, transcript)
         .await?
         .into_iter()
         .map(|hit| Candidate {
@@ -258,12 +264,11 @@ pub async fn match_live_interview(
             title: hit.title,
             preview: hit.preview,
             score: hit.score,
+            question: None,
         })
         .collect();
-    let matched = candidates
-        .first()
-        .is_some_and(|candidate| candidate.score >= MIN_MATCH);
-    let fallback = !matched || should_fallback(&candidates);
+    let matched = !candidates.is_empty();
+    let fallback = should_fallback(&candidates);
     Ok(Matches {
         candidates,
         matched,
@@ -300,6 +305,56 @@ fn stream_line(line: &[u8]) -> Result<Option<(String, Option<String>)>, String> 
     )))
 }
 
+fn asks_for_experience(question: &str) -> bool {
+    let text = question.to_lowercase();
+    [
+        "経験",
+        "実績",
+        "担当",
+        "取り組",
+        "してき",
+        "使っています",
+        "利用しています",
+        "利用している",
+        "使っている",
+        "活用している",
+        "活用しています",
+        "用意しています",
+        "実際に",
+        "普段",
+        "ご自身",
+        "失敗した",
+        "你的经历",
+        "做过",
+        "遇到过",
+        "负责过",
+        "项目经验",
+        "你是怎么",
+        "你平时",
+        "your experience",
+        "your project",
+        "have you",
+        "tell me about a time",
+        "did you",
+        "how do you use",
+        "how do you handle",
+        "what you built",
+        "your role",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+}
+
+fn normalize_stt_term(question: &str, transcript: &str) -> String {
+    if normalize(transcript).contains("aiの活用") {
+        question
+            .replace("Air エージェント", "AIエージェント")
+            .replace("Airエージェント", "AIエージェント")
+    } else {
+        question.to_owned()
+    }
+}
+
 #[tauri::command]
 pub async fn stream_live_interview_answer(
     app: AppHandle,
@@ -307,6 +362,8 @@ pub async fn stream_live_interview_answer(
     transcript: String,
     cloud_consent: bool,
     on_delta: Channel<String>,
+    on_sources: Channel<Vec<String>>,
+    on_candidates: Channel<Vec<Candidate>>,
 ) -> Result<bool, String> {
     ai::ensure_main(&window)?;
     check_transcript(&transcript)?;
@@ -327,11 +384,80 @@ pub async fn stream_live_interview_answer(
         let generation = tauri::async_runtime::spawn(async move {
             let analysis =
                 crate::interview::classify_live(LIVE_GEMINI_MODEL, &key, &transcript).await?;
-            let questions: Vec<_> = analysis.questions().collect();
+            let questions: Vec<_> = analysis
+                .questions()
+                .map(|question| normalize_stt_term(question, &transcript))
+                .collect();
             if questions.is_empty() {
                 return Ok(false);
             }
-            generate(LIVE_GEMINI_MODEL, &key, &transcript, &questions, on_delta).await?;
+            let mut remaining = Vec::new();
+            let mut candidates: Vec<Candidate> = Vec::new();
+            let mut searched = HashSet::new();
+            for question in questions {
+                let normalized = normalize(&question);
+                if normalized.is_empty() || !searched.insert(normalized) {
+                    continue;
+                }
+                match retrieve_live_question(&app, question.to_owned()).await {
+                    Ok(recheck) => {
+                        let needs_answer = recheck.fallback;
+                        for mut candidate in recheck.candidates {
+                            candidate.question = Some(question.clone());
+                            if let Some(existing) = candidates
+                                .iter_mut()
+                                .find(|existing| existing.id == candidate.id)
+                            {
+                                if candidate.score > existing.score {
+                                    *existing = candidate;
+                                }
+                            } else {
+                                candidates.push(candidate);
+                            }
+                        }
+                        if needs_answer {
+                            remaining.push(question);
+                        }
+                    }
+                    Err(_) => remaining.push(question),
+                }
+            }
+            // Stable sorting keeps the first question's top results first on tied scores.
+            candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+            candidates.truncate(3);
+            on_candidates
+                .send(candidates)
+                .map_err(|_| "Teleprompter closed")?;
+            if remaining.is_empty() {
+                return Ok(false);
+            }
+            let sources = if let Some(question) = remaining
+                .iter()
+                .find(|question| asks_for_experience(question))
+            {
+                crate::semantic::career_sources(&app, &key, question)
+                    .await
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            if !ai::config(&app)?.live_gemini_consent {
+                return Ok(false);
+            }
+            if !sources.is_empty() {
+                on_sources
+                    .send(sources.iter().map(|source| source.title.clone()).collect())
+                    .map_err(|_| "Teleprompter closed")?;
+            }
+            generate(
+                LIVE_GEMINI_MODEL,
+                &key,
+                &transcript,
+                &remaining.iter().map(String::as_str).collect::<Vec<_>>(),
+                &sources,
+                on_delta,
+            )
+            .await?;
             Ok(true)
         });
         let abort_handle = generation.inner().abort_handle();
@@ -363,6 +489,7 @@ async fn generate(
     key: &str,
     transcript: &str,
     questions: &[&str],
+    career_sources: &[crate::semantic::CareerExcerpt],
     on_delta: Channel<String>,
 ) -> Result<(), String> {
     let mut generation = json!({"maxOutputTokens": 1024});
@@ -378,7 +505,7 @@ async fn generate(
         .header("x-goog-api-key", key)
         .json(&json!({
             "systemInstruction": {"parts": [{"text": include_str!("interview_answer_prompt.txt")}]},
-            "contents": [{"role":"user","parts":[{"text":json!({"transcript":transcript,"questions":questions}).to_string()}]}],
+            "contents": [{"role":"user","parts":[{"text":json!({"transcript":transcript,"questions":questions,"careerSources":career_sources}).to_string()}]}],
             "generationConfig": generation
         })).send().await.map_err(|_| "Could not connect to Gemini")?;
     if !response.status().is_success() {
@@ -421,6 +548,30 @@ async fn generate(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_normalizes_air_agent_with_explicit_ai_context() {
+        assert_eq!(
+            normalize_stt_term(
+                "Air エージェントをどう使っていますか？",
+                "AIの活用について、Air エージェントをどう使いますか"
+            ),
+            "AIエージェントをどう使っていますか？"
+        );
+        assert_eq!(
+            normalize_stt_term("Air エージェントについて", "製品の話です"),
+            "Air エージェントについて"
+        );
+    }
+
+    #[test]
+    fn only_experience_questions_request_career_sources() {
+        assert!(asks_for_experience("AIを使って失敗した経験はありますか？"));
+        assert!(asks_for_experience("プロジェクトで何を担当しましたか？"));
+        assert!(!asks_for_experience(
+            "依存性注入を利用するメリットは何ですか？"
+        ));
+    }
+
     #[test]
     fn searches_local_question_bank_without_embeddings_and_respects_search_settings() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
@@ -489,6 +640,7 @@ mod tests {
             title: "Title".into(),
             preview: "Preview".into(),
             score,
+            question: None,
         };
         assert!(should_fallback(&[]));
         assert!(should_fallback(&[candidate(0.79)]));

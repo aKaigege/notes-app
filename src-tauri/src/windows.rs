@@ -742,23 +742,23 @@ pub(crate) fn open_interview_overlay(
     let origin = monitor.position();
     let safe_top = macos_notch_geometry(app, monitor.name().cloned()).safe_top;
     let top = safe_top.max(28.0 * scale) + 6.0 * scale;
-    let y = match view {
-        Overlay::Choices => 0.0,
-        Overlay::Caption => top,
-        Overlay::Script => top + 82.0 * scale,
-    };
-    let position = if view == Overlay::Choices {
-        let work = monitor.work_area();
-        PhysicalPosition::new(
-            work.position.x + (f64::from(work.size.width) - (width + 14.0) * scale).max(0.0).round() as i32,
-            work.position.y + (f64::from(work.size.height) - (height + 14.0) * scale).max(0.0).round() as i32,
-        )
+    let x = origin.x + ((f64::from(monitor.size().width) - width * scale) / 2.0).round() as i32;
+    let y = if view == Overlay::Caption {
+        origin.y + top.round() as i32
     } else {
-        PhysicalPosition::new(
-            origin.x + ((f64::from(monitor.size().width) - width * scale) / 2.0).round() as i32,
-            origin.y + y.round() as i32,
-        )
+        let gap = (10.0 * scale).round() as i32;
+        app.get_webview_window(&Overlay::Caption.label())
+            .filter(|caption| caption.is_visible().unwrap_or(false))
+            .and_then(|caption| Some((caption.outer_position().ok()?, caption.outer_size().ok()?)))
+            .filter(|(position, size)| {
+                position.x < x + (width * scale).round() as i32
+                    && position.x + size.width as i32 > x
+                    && position.y >= origin.y
+                    && position.y < origin.y + (top + 80.0 * scale).round() as i32
+            })
+            .map_or(origin.y + top.round() as i32, |(position, size)| position.y + size.height as i32 + gap)
     };
+    let position = PhysicalPosition::new(x, y);
     let mut builder = WebviewWindowBuilder::new(
         app, view.label(), WebviewUrl::App(format!("index.html?view=interview-overlay&kind={}", view.name()).into()),
     ).title(match view { Overlay::Caption => "Live Captions", Overlay::Choices => "Interview Answers", Overlay::Script => "Interview Teleprompter" })

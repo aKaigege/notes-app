@@ -2,9 +2,9 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { TeleprompterOptions } from "./noteRepository";
 
 export type CaptionEvent = { kind: "running" | "interim" | "final" | "error"; text: string };
-export type InterviewCandidate = { id: string; title: string; preview: string; score: number };
+export type InterviewCandidate = { id: string; title: string; preview: string; score: number; question?: string };
 export type LiveInterviewSetup = { projectId: string | null; audioConsent: boolean; geminiConsent: boolean };
-export type LivePendingAnswer = { status: string; title?: string; text?: string; streaming?: boolean };
+export type LivePendingAnswer = { status: string; title?: string; text?: string; streaming?: boolean; sources?: string[] };
 
 export type InterviewOverlayData = {
   caption: { final: string; interim: string; empty: string; width?: number; height?: number };
@@ -37,9 +37,13 @@ export const liveInterviewRepository = {
   cancelAnswer: () => invoke<void>("cancel_live_interview_answer"),
   match: (transcript: string) =>
     invoke<{ candidates: InterviewCandidate[]; matched: boolean; fallback?: boolean }>("match_live_interview", { transcript }),
-  stream(transcript: string, cloudConsent: boolean, append: (text: string) => void) {
+  stream(transcript: string, cloudConsent: boolean, append: (text: string) => void, setSources: (sources: string[]) => void, setCandidates: (candidates: InterviewCandidate[]) => void) {
     const onDelta = new Channel<string>();
     onDelta.onmessage = append;
-    return invoke<boolean>("stream_live_interview_answer", { transcript, cloudConsent, onDelta });
+    const onSources = new Channel<string[]>();
+    onSources.onmessage = setSources;
+    const onCandidates = new Channel<InterviewCandidate[]>();
+    onCandidates.onmessage = setCandidates;
+    return invoke<boolean>("stream_live_interview_answer", { transcript, cloudConsent, onDelta, onSources, onCandidates });
   },
 };

@@ -14,7 +14,7 @@ export function InterviewOverlay() {
   const kind = new URLSearchParams(location.search).get("kind") as keyof InterviewOverlayData;
   const [data, setData] = useState<InterviewOverlayData[typeof kind] | null>(null);
   const [error, setError] = useState("");
-  const [seconds, setSeconds] = useState(5);
+  const [seconds, setSeconds] = useState(0);
   const [captionFontSize, setCaptionFontSize] = useState(() => readLiveCaptionFontSize());
   const caption = useRef<HTMLDivElement>(null);
   const script = useRef<HTMLElement>(null);
@@ -144,6 +144,9 @@ export function InterviewOverlay() {
             <strong>{pending.title || t("liveGeminiAnswer")}</strong>
           </span>
           <span className="live-pending-preview" ref={pendingPreview}>{pending.text}</span>
+          {!!pending.sources?.length && <span className="live-pending-sources">
+            {t("careerSourceLabel")} · {pending.sources.join(" / ")}
+          </span>}
         </button>
         <button
           type="button"
@@ -165,13 +168,14 @@ export function InterviewOverlay() {
         </button>
       </div>)}
       {showCandidates && data.candidates.map((candidate) => <button type="button" key={candidate.id}
-        title={candidate.title} aria-label={candidate.title}
+        title={candidate.question ? `${candidate.title} · ${candidate.question}` : candidate.title} aria-label={candidate.title}
         className="sticky-shell live-choice"
         onClick={() => void repo.choose(candidate.id, readTeleprompterOptions(locale)).catch((reason) => setError(String(reason)))}>
         <span className="sticky-bar">
           <span className="sticky-heading"><strong>{candidate.title}</strong></span>
           <span className="live-choice-countdown" aria-hidden="true">{seconds}s</span>
         </span>
+        {candidate.question && <span className="live-choice-question">{candidate.question}</span>}
         <span className="live-choice-preview">{candidate.preview}</span>
       </button>)}
       {error && <small className="live-overlay-error" role="alert">{error}</small>}

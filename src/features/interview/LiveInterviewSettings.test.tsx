@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INTERVIEW_FRAGMENT_PAUSE_MS, INTERVIEW_QUESTION_PAUSE_MS } from "../../services/liveInterview";
 import { LiveCaptionControls, useLiveInterview } from "./LiveInterviewSettings";
 import { liveInterviewRepository as repo, type CaptionEvent } from "../../repositories/liveInterviewRepository";
 
@@ -33,6 +34,18 @@ function Controls() {
 }
 
 let emit: (event: CaptionEvent) => void;
+
+async function afterPause(callback: () => void, duration = INTERVIEW_QUESTION_PAUSE_MS) {
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      callback();
+      await vi.advanceTimersByTimeAsync(duration);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -93,7 +106,7 @@ describe("live interview teleprompter", () => {
     expect(repo.match).not.toHaveBeenCalled();
     expect(repo.stream).not.toHaveBeenCalled();
 
-    act(() => emit({ kind: "final", text: "What was your role?" }));
+    await afterPause(() => emit({ kind: "final", text: "What was your role?" }));
     await waitFor(() => expect(repo.present).toHaveBeenCalledWith("choices", {
       expiresAt: expect.any(Number),
       pending: null,
@@ -122,7 +135,7 @@ describe("live interview teleprompter", () => {
     fireEvent.click(start);
     await screen.findByText("Listening to the meeting app");
 
-    act(() => emit({ kind: "final", text: "What is a closure?" }));
+    await afterPause(() => emit({ kind: "final", text: "What is a closure?" }));
     await screen.findByText("No strong local match");
     expect(repo.stream).not.toHaveBeenCalled();
 
@@ -134,13 +147,13 @@ describe("live interview teleprompter", () => {
     act(() => { dispatchEvent(new Event("ai:settings-changed")); });
     await waitFor(() => expect(repo.getSetup).toHaveBeenCalledTimes(2));
 
-    act(() => emit({ kind: "final", text: "What is dependency injection?" }));
+    await afterPause(() => emit({ kind: "final", text: "What is dependency injection?" }));
     await waitFor(() => expect(repo.present).toHaveBeenCalledWith("choices", {
       candidates: [],
       expiresAt: null,
       pending: { status: "Checking whether this is an interview question…", streaming: true },
     }));
-    await waitFor(() => expect(repo.stream).toHaveBeenCalledWith("What is dependency injection?", true, expect.any(Function)));
+    await waitFor(() => expect(repo.stream).toHaveBeenCalledWith("What is dependency injection?", true, expect.any(Function), expect.any(Function), expect.any(Function)));
     act(() => delta("A dependency is supplied"));
     expect(repo.present).toHaveBeenCalledWith("choices", {
       candidates: [],
@@ -149,7 +162,7 @@ describe("live interview teleprompter", () => {
     });
     expect(repo.presentTeleprompter).not.toHaveBeenCalled();
 
-    // Once the user clicks the bottom-right card, remaining deltas stream into the teleprompter.
+    // Once the user clicks the top-center card, remaining deltas stream into the teleprompter.
     act(() => { eventListeners.get("live-interview:gemini-opened")?.(); });
     await waitFor(() => expect(repo.presentTeleprompter).toHaveBeenCalledWith("Gemini draft", "A dependency is supplied", expect.any(Object), false, false));
 
@@ -192,7 +205,7 @@ describe("live interview teleprompter", () => {
     await screen.findByRole("button", { name: "Start meeting captions" });
   });
 
-  it("shows no new script when Gemini classifies the final as background", async () => {
+  it("keeps background and incomplete finals out of retrieval and Gemini", async () => {
     vi.mocked(repo.getSetup).mockResolvedValue({
       projectId: "demo-project",
       audioConsent: true,
@@ -205,8 +218,9 @@ describe("live interview teleprompter", () => {
     await waitFor(() => expect(start.disabled).toBe(false));
     fireEvent.click(start);
     await screen.findByText("Listening to the meeting app");
-    act(() => emit({ kind: "final", text: "Our team works across three cities." }));
-    expect(await screen.findByText("No clear request detected")).toBeTruthy();
+    await afterPause(() => emit({ kind: "final", text: "Our team works across three cities." }), INTERVIEW_FRAGMENT_PAUSE_MS);
+    expect(repo.match).not.toHaveBeenCalled();
+    expect(repo.stream).not.toHaveBeenCalled();
     expect(repo.presentTeleprompter).not.toHaveBeenCalled();
   });
 
@@ -233,13 +247,13 @@ describe("live interview teleprompter", () => {
     fireEvent.click(start);
     await screen.findByText("Listening to the meeting app");
 
-    act(() => emit({ kind: "final", text: "How do you handle technical debt?" }));
+    await afterPause(() => emit({ kind: "final", text: "How do you handle technical debt?" }));
     await waitFor(() => expect(repo.present).toHaveBeenCalledWith("choices", {
       expiresAt: expect.any(Number),
       pending: { status: "Checking whether this is an interview question…", streaming: true },
       candidates: [{ id: "1", title: "Moderate match", preview: "Preview text", score: 0.62 }],
     }));
-    await waitFor(() => expect(repo.stream).toHaveBeenCalledWith("How do you handle technical debt?", true, expect.any(Function)));
+    await waitFor(() => expect(repo.stream).toHaveBeenCalledWith("How do you handle technical debt?", true, expect.any(Function), expect.any(Function), expect.any(Function)));
     await waitFor(() => expect(repo.present).toHaveBeenCalledWith("choices", {
       expiresAt: expect.any(Number),
       pending: { status: "Generating with Gemini…", title: "Gemini draft", text: "Generated fallback answer", streaming: true },
@@ -252,4 +266,44 @@ describe("live interview teleprompter", () => {
     }));
     expect(repo.presentTeleprompter).not.toHaveBeenCalled();
   });
+  it("merges a split DI question and waits for the outstanding interim to become final", async () => {
+    vi.mocked(repo.match).mockResolvedValue({ matched: false, candidates: [] });
+    render(<Controls />);
+    const start = screen.getByRole("button", { name: "Start meeting captions" }) as HTMLButtonElement;
+    await waitFor(() => expect(start.disabled).toBe(false));
+    fireEvent.click(start);
+    await screen.findByText("Listening to the meeting app");
+
+    await afterPause(() => emit({ kind: "final", text: "DIを利用するメリットって。" }), 1000);
+    expect(repo.match).not.toHaveBeenCalled();
+    await afterPause(() => emit({ kind: "interim", text: "何があり" }), 900);
+    expect(repo.match).not.toHaveBeenCalled();
+    await afterPause(() => emit({ kind: "final", text: "何がありますか？" }));
+    expect(repo.match).toHaveBeenCalledExactlyOnceWith("DIを利用するメリットって。 何がありますか？");
+  });
+
+  it("replaces a low-score candidate with the normalized-question match even without a Gemini answer", async () => {
+    vi.mocked(repo.getSetup).mockResolvedValue({ projectId: "demo-project", audioConsent: true, geminiConsent: true });
+    vi.mocked(repo.match).mockResolvedValue({ matched: false, candidates: [] });
+    const found = {
+      id: "coding", title: "AI coding tools", preview: "I check the generated code.", score: 0.93,
+      question: "How do you use AI coding tools?",
+    };
+    vi.mocked(repo.stream).mockImplementation(async (_text, _allowed, _delta, _sources, onCandidates) => {
+      onCandidates([found]);
+      return false;
+    });
+    render(<Controls />);
+    const start = screen.getByRole("button", { name: "Start meeting captions" }) as HTMLButtonElement;
+    await waitFor(() => expect(start.disabled).toBe(false));
+    fireEvent.click(start);
+    await screen.findByText("Listening to the meeting app");
+
+    await afterPause(() => emit({ kind: "final", text: "How do you use the AI agent?" }));
+    await waitFor(() => expect(repo.present).toHaveBeenCalledWith("choices", {
+      candidates: [found], expiresAt: expect.any(Number), pending: null,
+    }));
+    expect(repo.presentTeleprompter).not.toHaveBeenCalled();
+  });
+
 });

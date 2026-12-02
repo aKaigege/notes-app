@@ -35,6 +35,10 @@ pub struct AIConfig {
     pub(crate) live_stt_consent: bool,
     #[serde(default)]
     pub(crate) live_gemini_consent: bool,
+    #[serde(default)]
+    pub(crate) career_folder_ids: Vec<String>,
+    #[serde(default)]
+    pub(crate) career_gemini_consent: bool,
     provider: Provider,
     #[serde(default)]
     cloud_consent_providers: Vec<Provider>,
@@ -53,6 +57,8 @@ impl Default for AIConfig {
             google_embedding_consent: false,
             live_stt_consent: false,
             live_gemini_consent: false,
+            career_folder_ids: Vec::new(),
+            career_gemini_consent: false,
             provider: Provider::Apple,
             cloud_consent_providers: Vec::new(),
             google_model: String::new(),
@@ -123,6 +129,9 @@ pub(crate) fn config(app: &AppHandle) -> Result<AIConfig, String> {
         .unwrap_or_else(|| Ok(AIConfig::default()))
 }
 fn validate(config: &AIConfig) -> Result<(), String> {
+    if config.career_folder_ids.iter().any(|id| uuid::Uuid::parse_str(id).is_err()) {
+        return Err("Career sources must be existing folder IDs.".into());
+    }
     for model in [&config.google_model, &config.openai_model, &config.claude_model, &config.deepseek_model, &config.kimi_model] {
         if model.len() > 120
             || !model

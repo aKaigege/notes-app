@@ -1171,6 +1171,7 @@ function App() {
       />
       {aiOpen && (
         <AISettingsDialog
+          folders={folders}
           liveInterview={liveInterview}
           onClose={() => setAiOpen(false)}
         />

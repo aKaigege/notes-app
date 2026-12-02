@@ -156,8 +156,12 @@ async fn embed(client: &reqwest::Client, key: &str, text: &str) -> Result<Vec<f3
     )
 }
 fn client() -> Result<reqwest::Client, String> {
+    client_with_timeout(Duration::from_secs(60))
+}
+
+fn client_with_timeout(timeout: Duration) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
+        .timeout(timeout)
         .connect_timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -292,6 +296,55 @@ pub async fn rebuild_semantic_index(
     get_semantic_index_status(app.clone(), window)
 }
 const SEARCH_SQL: &str = "SELECT e.note_id,n.title,n.plain_text,e.kind,e.entry_text,e.embedding FROM semantic_entries e JOIN notes n ON n.id=e.note_id LEFT JOIN note_metadata m ON m.note_id=n.id WHERE n.deleted_at IS NULL AND COALESCE(json_extract(m.data_json,'$.searchEnabled'),1)=1 AND e.note_version=n.version AND e.metadata_version=COALESCE(m.version,0) AND e.model=?1 AND e.dimensions=?2 AND e.pipeline_version=?3";
+#[derive(Serialize)]
+pub(crate) struct CareerExcerpt {
+    pub(crate) title: String,
+    text: String,
+}
+
+fn select_career_excerpts(
+    connection: &rusqlite::Connection,
+    folders: &[String],
+    vector: &[f32],
+) -> Result<Vec<CareerExcerpt>, String> {
+    let sql = format!("{SEARCH_SQL} AND e.kind='answer' AND n.folder_id IN (SELECT value FROM json_each(?4))");
+    let scope = serde_json::to_string(folders).map_err(|error| error.to_string())?;
+    let mut statement = connection.prepare(&sql).map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params![MODEL, DIMENSIONS, PIPELINE, scope], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(4)?, row.get::<_, Vec<u8>>(5)?))
+        }).map_err(|error| error.to_string())?;
+    let mut best_by_note: HashMap<String, (f32, CareerExcerpt)> = HashMap::new();
+    for row in rows {
+        let (id, title, text, blob) = row.map_err(|error| error.to_string())?;
+        let score = vector.iter().zip(decode(&blob)?).map(|(a,b)| a*b).sum::<f32>();
+        if score < 0.74 || text.trim().is_empty() { continue; }
+        if best_by_note.get(&id).is_none_or(|(best, _)| score > *best) {
+            best_by_note.insert(id, (score, CareerExcerpt { title, text: text.chars().take(1200).collect() }));
+        }
+    }
+    let mut hits: Vec<_> = best_by_note.into_iter().collect();
+    hits.sort_by(|a,b| b.1.0.total_cmp(&a.1.0).then_with(|| a.0.cmp(&b.0)));
+    Ok(hits.into_iter().take(2).map(|(_, (_, excerpt))| excerpt).collect())
+}
+
+pub(crate) async fn career_sources(app: &AppHandle, key: &str, question: &str) -> Result<Vec<CareerExcerpt>, String> {
+    let config = ai::config(app)?;
+    if !config.live_gemini_consent || !config.career_gemini_consent || !config.google_embedding_consent || config.career_folder_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let vector = embed(&client_with_timeout(Duration::from_secs(4))?, key,
+        &format!("task: question answering | query: {question}")).await?;
+    // Re-read scope after the network operation so revocation takes effect before sending snippets.
+    let latest = ai::config(app)?;
+    if !latest.live_gemini_consent || !latest.career_gemini_consent || !latest.google_embedding_consent {
+        return Ok(Vec::new());
+    }
+    let db = app.state::<Database>();
+    let connection = db.0.lock().map_err(|error| error.to_string())?;
+    select_career_excerpts(&connection, &latest.career_folder_ids, &vector)
+}
+
 fn combine_scores(intent: Option<f32>, answer: Option<f32>) -> f32 {
     match (intent, answer) {
         (Some(i), Some(a)) => 0.8 * i + 0.2 * a,
@@ -428,6 +481,38 @@ async fn search_index(app: &AppHandle, query: String) -> Result<SearchReport, St
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn career_scope_uses_only_current_answer_chunks_from_selected_folders() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(include_str!("../migrations/001_notes.sql")).unwrap();
+        c.execute_batch(include_str!("../migrations/003_note_metadata.sql")).unwrap();
+        c.execute_batch(include_str!("../migrations/006_semantic_index.sql")).unwrap();
+        c.execute("INSERT INTO folders VALUES ('selected','Selected',0,'now','now'),('other','Other',0,'now','now')", []).unwrap();
+        let mut vector = vec![0.0; DIMENSIONS];
+        vector[0] = 1.0;
+        let blob = encode(&vector);
+        for (id, folder, kind, version, deleted, enabled) in [
+            ("valid1", "selected", "answer", 1, None, true),
+            ("valid2", "selected", "answer", 1, None, true),
+            ("valid3", "selected", "answer", 1, None, true),
+            ("outside", "other", "answer", 1, None, true),
+            ("stale", "selected", "answer", 0, None, true),
+            ("deleted", "selected", "answer", 1, Some("now"), true),
+            ("disabled", "selected", "answer", 1, None, false),
+            ("intent", "selected", "intent", 1, None, true),
+        ] {
+            c.execute("INSERT INTO notes(id,folder_id,title,content_json,plain_text,created_at,updated_at,version,deleted_at)
+                       VALUES(?1,?2,?1,'{}','body','now','now',1,?3)", params![id,folder,deleted]).unwrap();
+            c.execute("INSERT INTO note_metadata VALUES(?1,?2,1,'now')", params![id, json!({"searchEnabled":enabled}).to_string()]).unwrap();
+            c.execute("INSERT INTO semantic_entries VALUES(?1,'chunk',?2,'indexed excerpt',?3,?4,1,?5,?6,?7,'now')",
+                params![id,kind,blob,version,MODEL,DIMENSIONS,PIPELINE]).unwrap();
+        }
+        let results = select_career_excerpts(&c, &["selected".into()], &vector).unwrap();
+        assert_eq!(results.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), ["valid1", "valid2"]);
+        assert_eq!(results[0].text, "indexed excerpt");
+        assert!(select_career_excerpts(&c, &[], &vector).unwrap().is_empty());
+    }
+
     use super::*;
     #[test]
     fn search_excludes_stale_deleted_disabled_or_wrong_model_entries() {
