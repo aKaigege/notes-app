@@ -210,7 +210,7 @@ describe("live interview teleprompter", () => {
     expect(repo.presentTeleprompter).not.toHaveBeenCalled();
   });
 
-  it("also streams a Gemini answer into the teleprompter when the top local match score is below 0.70", async () => {
+  it("also streams a Gemini answer into the teleprompter when the top local match score is below 0.80", async () => {
     vi.mocked(repo.getSetup).mockResolvedValue({
       projectId: "demo-project",
       audioConsent: true,

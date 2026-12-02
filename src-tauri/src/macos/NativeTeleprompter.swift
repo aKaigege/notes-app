@@ -367,13 +367,30 @@ private final class NativeTeleprompterController: NSObject {
         let font = textView.font ?? .systemFont(ofSize: 25, weight: .medium)
         let paragraph = textView.defaultParagraphStyle ?? NSParagraphStyle.default
         readableTextLength = readable.utf16.count
+        if voiceFollow {
+            cueRanges = bracketCueRanges(in: readable)
+            let normalized = normalizedText(readable, withOffsets: true, excluding: cueRanges)
+            normalizedBody = normalized.text
+            normalizedOffsets = normalized.offsets
+            scriptSectionEnds = sectionEnds(in: readable, excluding: cueRanges)
+            matchedOffset = min(matchedOffset, readableTextLength)
+        }
         textView.string = readable + "\n\n"
         let range = NSRange(location: 0, length: textView.string.utf16.count)
+        let baseColor = voiceFollow ? NSColor.white.withAlphaComponent(0.42) : NSColor.white
         textView.textStorage?.addAttributes([
             .font: font,
             .paragraphStyle: paragraph,
-            .foregroundColor: NSColor.white,
+            .foregroundColor: baseColor,
         ], range: range)
+        if voiceFollow && matchedOffset > 0 {
+            let spokenLength = min(matchedOffset, textView.string.utf16.count)
+            textView.textStorage?.addAttribute(
+                .foregroundColor,
+                value: NSColor.white,
+                range: NSRange(location: 0, length: spokenLength)
+            )
+        }
         relayout(textView, in: scroll)
         var origin = scroll.contentView.bounds.origin
         origin.y = scrollPosition

@@ -163,7 +163,7 @@ export function useLiveInterview() {
       const result = await repo.match(text);
       if (current !== turn.current) return;
       const topScore = result.candidates[0]?.score ?? 0;
-      const shouldFallback = result.fallback ?? (!result.matched || topScore < 0.7);
+      const shouldFallback = result.fallback ?? (!result.matched || topScore < 0.8);
       const willUseGemini = shouldFallback && cloudAllowed.current;
       const title = t("liveGeminiAnswer");
       let activeCandidates = result.matched ? result.candidates : [];

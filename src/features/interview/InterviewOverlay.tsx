@@ -132,16 +132,6 @@ export function InterviewOverlay() {
       return error ? <small className="live-overlay-error" role="alert">{error}</small> : null;
     }
     return <div className="live-choice-list" role="group" aria-label={t("liveChoose")}>
-      {showCandidates && data.candidates.map((candidate) => <button type="button" key={candidate.id}
-        title={candidate.title} aria-label={candidate.title}
-        className="sticky-shell live-choice"
-        onClick={() => void repo.choose(candidate.id, readTeleprompterOptions(locale)).catch((reason) => setError(String(reason)))}>
-        <span className="sticky-bar">
-          <span className="sticky-heading"><strong>{candidate.title}</strong></span>
-          <span className="live-choice-countdown" aria-hidden="true">{seconds}s</span>
-        </span>
-        <span className="live-choice-preview">{candidate.preview}</span>
-      </button>)}
       {pending && (pending.text?.trim() ? <div className="live-pending live-pending-reply" role="region" aria-label={pending.title || t("liveGeminiAnswer")}>
         <button
           type="button"
@@ -174,6 +164,16 @@ export function InterviewOverlay() {
           {t("cancel")}
         </button>
       </div>)}
+      {showCandidates && data.candidates.map((candidate) => <button type="button" key={candidate.id}
+        title={candidate.title} aria-label={candidate.title}
+        className="sticky-shell live-choice"
+        onClick={() => void repo.choose(candidate.id, readTeleprompterOptions(locale)).catch((reason) => setError(String(reason)))}>
+        <span className="sticky-bar">
+          <span className="sticky-heading"><strong>{candidate.title}</strong></span>
+          <span className="live-choice-countdown" aria-hidden="true">{seconds}s</span>
+        </span>
+        <span className="live-choice-preview">{candidate.preview}</span>
+      </button>)}
       {error && <small className="live-overlay-error" role="alert">{error}</small>}
     </div>;
   }

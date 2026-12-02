@@ -117,16 +117,19 @@ it("shows the Gemini classifying card with a Cancel button in the bottom-right c
   expect(repo.cancelFromOverlay).toHaveBeenCalledOnce();
 });
 
-it("streams Gemini reply text in the bottom-right card and opens the teleprompter on click", async () => {
+it("streams Gemini reply text above local candidates and opens the teleprompter on click", async () => {
   history.replaceState(null, "", "?kind=choices");
   vi.mocked(repo.overlay).mockResolvedValue({
-    candidates: [],
-    expiresAt: null,
+    candidates: [{ id: "a", title: "Local answer", preview: "Local excerpt", score: 0.62 }],
+    expiresAt: Date.now() + 5000,
     pending: { status: "Generating with Gemini…", title: "Gemini draft", text: "Direct answer first.", streaming: true },
   });
   vi.mocked(repo.openGeminiTeleprompter).mockResolvedValue();
-  render(<InterviewOverlay />);
+  const { container } = render(<InterviewOverlay />);
   expect(await screen.findByText("Direct answer first.")).toBeTruthy();
+  const listChildren = Array.from(container.querySelector(".live-choice-list")!.children);
+  expect(listChildren[0].classList.contains("live-pending")).toBe(true);
+  expect(listChildren[1].classList.contains("live-choice")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Gemini draft" }));
   expect(repo.openGeminiTeleprompter).toHaveBeenCalledWith(expect.objectContaining({ fontSize: expect.any(Number) }));
 });

@@ -12,7 +12,7 @@ static ACTIVE_GENERATION: Mutex<Option<AbortGeneration>> = Mutex::new(None);
 
 const MIN_MATCH: f32 = 0.56;
 const MIN_LOCAL_MATCH: f32 = 0.66;
-const GEMINI_FALLBACK_BELOW: f32 = 0.70;
+const GEMINI_FALLBACK_BELOW: f32 = 0.80;
 const LIVE_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
 const PROJECT_ID_KEYRING_USER: &str = "live.google_cloud_project";
 
@@ -483,7 +483,7 @@ mod tests {
         assert!(stream_line(b": keepalive").unwrap().is_none());
     }
     #[test]
-    fn triggers_gemini_fallback_when_top_score_is_below_0_70() {
+    fn triggers_gemini_fallback_when_top_score_is_below_0_80() {
         let candidate = |score| Candidate {
             id: "1".into(),
             title: "Title".into(),
@@ -491,8 +491,8 @@ mod tests {
             score,
         };
         assert!(should_fallback(&[]));
-        assert!(should_fallback(&[candidate(0.69)]));
-        assert!(!should_fallback(&[candidate(0.70)]));
+        assert!(should_fallback(&[candidate(0.79)]));
+        assert!(!should_fallback(&[candidate(0.80)]));
         assert!(!should_fallback(&[candidate(0.93)]));
     }
 

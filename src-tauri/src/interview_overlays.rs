@@ -321,7 +321,7 @@ pub async fn open_gemini_teleprompter(
             options.opacity.clamp(0.55, 1.0),
             alignment,
             options.speed,
-            false,
+            options.voice_follow,
             &options.speech_locale,
             options.hover_pause,
             options.auto_close,
